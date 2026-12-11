@@ -24,6 +24,7 @@ var api = {
 	setProvider: call('setProvider', [ 'provider' ]),
 	serviceAction: call('serviceAction', [ 'action' ]),
 	setAutostart: call('setAutostart', [ 'enabled' ]),
+	setRouterProxy: call('setRouterProxy', [ 'enabled' ]),
 	setPublicIp: call('setPublicIp', [ 'enabled' ]),
 	setAutoUpdate: call('setAutoUpdate', [ 'enabled', 'hours' ]),
 	internetTest: call('internetTest'),
@@ -504,6 +505,7 @@ return view.extend({
 		var self = this, s = this.status || {};
 		var provider = select([ [ 'direct', 'Direct Internet' ], [ 'xray', 'Xray' ], [ 'firefox', 'Firefox VPN' ] ], s.provider || 'direct');
 		var auto = select([ [ '0', 'Disabled' ], [ '1', 'Enabled' ] ], s.autoconnect ? '1' : '0');
+		var routerProxy = select([ [ '0', 'Disabled' ], [ '1', 'Enabled' ] ], s.proxy_router ? '1' : '0');
 		var publicIp = select([ [ '0', 'Disabled' ], [ '1', 'Enabled' ] ], s.public_ip_enabled ? '1' : '0');
 		var autoUpdate = select([ [ '0', 'Disabled' ], [ '1', 'Enabled' ] ], s.auto_update ? '1' : '0');
 		var updateHours = select([ [ '1', 'Every hour' ], [ '3', 'Every 3 hours' ], [ '6', 'Every 6 hours' ], [ '12', 'Every 12 hours' ], [ '24', 'Daily' ] ], String(s.refresh_hours || 6));
@@ -514,6 +516,13 @@ return view.extend({
 				field('Connect provider on router startup', auto),
 				button('Save startup setting', function() { self.perform(api.setAutostart(auto.value == '1'), 'Startup setting saved'); }),
 				text('p', 'Only one provider is active at a time. Selecting a provider changes the router’s LAN routing.', 'vpn-muted')
+			]),
+			card('Router traffic', [
+				field('Route router traffic through Xray', routerProxy),
+				button('Save router traffic setting', function() {
+					self.perform(api.setRouterProxy(routerProxy.value == '1'), 'Router traffic setting saved. Restart Vasle to apply it.');
+				}),
+				text('p', 'Applies when Vasle starts or reloads. Proxies outbound TCP and UDP from the router. Local traffic, DNS on port 53, and replies to incoming connections stay direct.', 'vpn-muted')
 			]),
 			card('Public IP lookup', [
 				field('Display public IP', publicIp),

@@ -30,6 +30,7 @@
 					"setProvider",
 					"serviceAction",
 					"setAutostart",
+					"setRouterProxy",
 					"setPublicIp",
 					"setAutoUpdate",
 					"testLatency",
