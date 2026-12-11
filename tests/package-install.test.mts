@@ -1,0 +1,101 @@
+import {spawnSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const repo = path.resolve(import.meta.dirname, '..');
+const recipe = fs.readFileSync(
+  path.join(repo, 'package/luci-app-vasle/Makefile'),
+  'utf8'
+);
+
+test('standard LuCI package uses the Vasle name and installs every listed runtime component', () => {
+  assert.match(recipe, /^PKG_NAME:=luci-app-vasle$/m);
+  assert.match(recipe, /PKGARCH:=all/);
+  assert.match(recipe, /\/etc\/config\/vasle/);
+  assert.match(recipe, /\/etc\/vasle\/data\.json/);
+  assert.match(recipe, /luci\.vasle/);
+  assert.match(recipe, /luci\.vasle\.uc/);
+  assert.match(recipe, /\/usr\/bin\/vasle/);
+  assert.match(recipe, /\/usr\/libexec\/vasle\/migrate/);
+  assert.match(recipe, /\/usr\/libexec\/vasle\/network/);
+  assert.match(recipe, /\/usr\/libexec\/vasle\/xray-run/);
+  assert.match(recipe, /\/etc\/init\.d\/vasle-xray/);
+  assert.match(recipe, /\/usr\/share\/vasle\/VERSION/);
+  assert.match(recipe, /\+xray-core/);
+  assert.match(recipe, /\+kmod-nft-tproxy/);
+  assert.match(recipe, /\+kmod-nft-fib/);
+
+  for (const match of recipe.matchAll(/\$\(VASLE_SOURCE_ROOT\)\/([^\s]+)/g)) {
+    const source = match[1].replace(/\)$/, '');
+    assert.ok(
+      fs.existsSync(path.join(repo, source)),
+      `missing package source ${source}`
+    );
+  }
+});
+
+test('rpcd Ucode plugin avoids unsupported non-capturing regex groups', () => {
+  const plugin = fs.readFileSync(
+    path.join(repo, 'root/usr/share/rpcd/ucode/luci.vasle.uc'),
+    'utf8'
+  );
+  assert.doesNotMatch(plugin, /\(\?:/);
+});
+
+test('package hooks preserve user data, migrate without enabling traffic interception, and stop before removal', () => {
+  assert.match(recipe, /if \/usr\/libexec\/vasle\/migrate; then/);
+  assert.match(recipe, /MIGRATION_STATUS=\/etc\/vasle\/migration-status/);
+  assert.match(
+    recipe,
+    /rm -f "\$\$MIGRATION_STATUS"[\s\S]*?if \/usr\/libexec\/vasle\/migrate; then/
+  );
+  assert.match(recipe, /printf '%s\\n' failed/);
+  assert.match(recipe, /Package\/luci-app-vasle\/preinst/);
+  assert.match(
+    recipe,
+    /case "\$\$\{1:-\}" in[\s\S]*?upgrade\) exit 0[\s\S]*?remove\|deinstall/
+  );
+  assert.match(recipe, /if \[ -L \/etc\/vasle \]/);
+  assert.match(
+    recipe,
+    /\[ -f \/etc\/vasle\/data\.json \] && \[ ! -L \/etc\/vasle\/data\.json \]/
+  );
+  assert.doesNotMatch(recipe, /\/etc\/init\.d\/vasle(?:-xray)? enable/);
+  assert.match(recipe, /\/etc\/init\.d\/vasle stop/);
+  assert.match(recipe, /\/etc\/init\.d\/vasle-xray stop/);
+  assert.match(
+    recipe,
+    /could not safely remove owned network state; package removal was stopped/
+  );
+  assert.match(
+    recipe,
+    /could not safely stop managed Xray; package removal was stopped/
+  );
+  assert.doesNotMatch(
+    recipe,
+    /\/etc\/init\.d\/vasle(?:-xray)? stop \/dev\/null 2>&1 \|\| true/
+  );
+  assert.doesNotMatch(recipe, /rm -rf \/etc\/vasle/);
+  assert.match(recipe, /\/etc\/rc\.d\/S97vasle/);
+});
+
+test('generated package lifecycle hooks parse as POSIX shell', (context) => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'vasle-package-hooks-')
+  );
+  context.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  for (const hook of ['preinst', 'postinst', 'prerm', 'postrm']) {
+    const block = recipe.match(
+      new RegExp(`define Package/luci-app-vasle/${hook}\\n([\\s\\S]*?)\\nendef`)
+    );
+    assert.ok(block, `package ${hook} hook exists`);
+    const script = block[1].replaceAll('$$', '$');
+    const file = path.join(directory, hook);
+    fs.writeFileSync(file, script);
+    const result = spawnSync('sh', ['-n', file], {encoding: 'utf8'});
+    assert.equal(result.status, 0, `${hook}: ${result.stderr}`);
+  }
+});
