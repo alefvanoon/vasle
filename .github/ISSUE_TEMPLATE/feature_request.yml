@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a focused user-facing improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: User problem
+      description: Explain what task is difficult today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: openwrt
+    attributes:
+      label: OpenWrt or Xray constraints
+      description: Note package-manager, firewall, DNS, or resource considerations if known.

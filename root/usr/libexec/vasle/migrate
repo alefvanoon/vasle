@@ -1,0 +1,269 @@
+#!/bin/sh
+# Import legacy VPN Manager state once. This script never starts services or
+# changes firewall, routing, DNS, or the legacy files.
+set -eu
+umask 077
+
+error() {
+	printf 'vasle-migrate: %s\n' "$1" >&2
+	exit "${2:-1}"
+}
+
+if [ "${VASLE_MIGRATION_TEST_MODE:-0}" != 1 ]; then
+	[ "$(id -u)" = 0 ] || error 'must run as root' 77
+fi
+
+ROOT_PREFIX=${VASLE_MIGRATION_TEST_ROOT:-}
+LEGACY_CONFIG_DIR="${ROOT_PREFIX}/etc/config"
+LEGACY_DATA="${ROOT_PREFIX}/etc/vpn-manager/data.json"
+CONFIG_DIR="${ROOT_PREFIX}/etc/config"
+DATA_DIR="${ROOT_PREFIX}/etc/vasle"
+DATA_FILE="$DATA_DIR/data.json"
+MIGRATION_DIR="$DATA_DIR/migration/v1"
+LOCK_DIR="${ROOT_PREFIX}/var/lock/vasle-migrate.lock"
+
+if ! command -v jsonfilter >/dev/null 2>&1; then
+	error 'jsonfilter is required to validate legacy profile data' 69
+fi
+
+if [ -L "$DATA_DIR" ] || [ -L "$DATA_DIR/migration" ] || [ -L "$MIGRATION_DIR" ]; then
+	error 'Vasle data path contains a symlink; refusing to write through it'
+fi
+if [ -L "$CONFIG_DIR/vasle" ]; then
+	error 'Vasle UCI path is a symlink; refusing to write through it'
+fi
+mkdir -p "$DATA_DIR" "$DATA_DIR/migration" "${ROOT_PREFIX}/var/lock" || error 'cannot prepare Vasle data directories'
+chmod 700 "$DATA_DIR" "$DATA_DIR/migration" || error 'cannot secure Vasle data directories'
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+	error 'another migration is running, or a stale migration lock exists' 75
+fi
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT HUP INT TERM
+mkdir -m 700 "$MIGRATION_DIR" 2>/dev/null || {
+	[ -d "$MIGRATION_DIR" ] || error 'cannot prepare the versioned migration backup directory'
+}
+chmod 700 "$MIGRATION_DIR" || error 'cannot secure the migration backup directory'
+
+if [ -f "$MIGRATION_DIR/state" ]; then
+	[ ! -L "$MIGRATION_DIR/state" ] || error 'migration state is a symlink; refusing to trust it'
+	state_version=$(sed -n 's/^version=//p' "$MIGRATION_DIR/state" | head -n 1)
+	[ "$state_version" = 1 ] || error 'an unknown migration state exists; refusing to overwrite it'
+	printf 'vasle-migrate: version 1 migration already completed\n'
+	exit 0
+fi
+
+legacy_config="$LEGACY_CONFIG_DIR/vpn_manager"
+legacy_data=$LEGACY_DATA
+has_config=0
+has_data=0
+[ ! -e "$legacy_config" ] && [ ! -L "$legacy_config" ] || {
+	[ -f "$legacy_config" ] && [ ! -L "$legacy_config" ] || error 'legacy UCI path is not a regular file'
+	has_config=1
+}
+[ ! -e "$legacy_data" ] && [ ! -L "$legacy_data" ] || {
+	[ -f "$legacy_data" ] && [ ! -L "$legacy_data" ] || error 'legacy data path is not a regular file'
+	has_data=1
+}
+if [ -L "$DATA_FILE" ]; then
+	error 'Vasle data path is a symlink; refusing to overwrite it'
+fi
+
+if [ "$has_config" -eq 0 ] && [ "$has_data" -eq 0 ]; then
+	printf 'vasle-migrate: no legacy VPN Manager state found\n'
+	exit 0
+fi
+
+# Parse the original UCI package before preserving or importing it.
+if [ "$has_config" -eq 1 ]; then
+	command -v uci >/dev/null 2>&1 || error 'uci is required to validate the legacy settings'
+	uci -c "$LEGACY_CONFIG_DIR" export vpn_manager >/dev/null 2>&1 || error 'legacy VPN Manager UCI configuration is invalid'
+fi
+
+json_type() {
+	jsonfilter -i "$1" -t "$2" 2>/dev/null
+}
+
+is_identifier() {
+	case "$1" in
+		''|*[!A-Za-z0-9_-]*) return 1 ;;
+		*) [ "${#1}" -le 100 ] ;;
+	esac
+}
+
+validate_json_data() {
+	file=$1
+	[ -f "$file" ] && [ ! -L "$file" ] || return 1
+	bytes=$(wc -c < "$file" | tr -d '[:space:]') || return 1
+	case "$bytes" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$bytes" -le 33554432 ] || return 1
+	[ "$(json_type "$file" '@')" = object ] || return 1
+	[ "$(json_type "$file" '@.subscriptions')" = array ] || return 1
+	[ "$(json_type "$file" '@.servers')" = array ] || return 1
+
+	selected_type=$(json_type "$file" '@.selected_server' || true)
+	case "$selected_type" in
+		string)
+			selected_id=$(jsonfilter -i "$file" -e '@.selected_server' 2>/dev/null || true)
+			is_identifier "$selected_id" || return 1
+			;;
+		''|null) ;;
+		*) return 1 ;;
+	esac
+
+	for optional in original_outbound xray_options xray_baseline; do
+		optional_type=$(json_type "$file" "@.$optional" || true)
+		case "$optional_type" in ''|null|object) ;;
+			*) return 1 ;;
+		esac
+	done
+
+	# Every imported record must be a JSON object with a safe, unique ID. Keep
+	# protocol-specific fields intact; the legacy application remains the
+	# authority for their interpretation.
+	for collection in subscriptions servers; do
+		items=$(jsonfilter -i "$file" -t "@.$collection[*]" 2>/dev/null) || return 1
+		ids=$(jsonfilter -i "$file" -e "@.$collection[*].id" 2>/dev/null) || return 1
+		item_count=$(printf '%s\n' "$items" | awk 'NF { n++ } END { print n+0 }')
+		id_count=$(printf '%s\n' "$ids" | awk 'NF { n++ } END { print n+0 }')
+		[ "$item_count" -eq "$id_count" ] || return 1
+		[ -z "$items" ] && continue
+		printf '%s\n' "$items" | awk '$0 != "object" { bad = 1 } END { exit bad }' || return 1
+		seen_ids=' '
+		while IFS= read -r item_id; do
+			[ -n "$item_id" ] || continue
+			is_identifier "$item_id" || return 1
+			case "$seen_ids" in *" $item_id "*) return 1 ;; esac
+			seen_ids="${seen_ids}${item_id} "
+		done <<EOF
+$ids
+EOF
+	done
+
+	return 0
+}
+
+if [ "$has_data" -eq 1 ]; then
+	validate_json_data "$legacy_data" || error 'legacy profile data is invalid or outside the supported migration schema'
+fi
+
+copy_snapshot() {
+	source=$1
+	destination=$2
+	if [ -e "$destination" ] || [ -L "$destination" ]; then
+		[ -f "$destination" ] && [ ! -L "$destination" ] && cmp -s "$source" "$destination" || error 'a prior migration backup differs; preserving it and stopping'
+		return 0
+	fi
+	temp="$destination.tmp.$$"
+	( set -C; : > "$temp" ) 2>/dev/null || error 'cannot create a private migration snapshot'
+	if ! cat "$source" > "$temp" || ! chmod 600 "$temp" || ! cmp -s "$source" "$temp"; then
+		rm -f "$temp"
+		error 'could not verify a migration snapshot'
+	fi
+	mv "$temp" "$destination" || { rm -f "$temp"; error 'could not save a migration snapshot'; }
+}
+
+if [ "$has_config" -eq 1 ]; then
+	copy_snapshot "$legacy_config" "$MIGRATION_DIR/vpn_manager.uci"
+fi
+if [ "$has_data" -eq 1 ]; then
+	copy_snapshot "$legacy_data" "$MIGRATION_DIR/vpn_manager.data.json"
+fi
+
+is_empty_data() {
+	file=$1
+	validate_json_data "$file" || return 1
+	[ -z "$(jsonfilter -i "$file" -t '@.subscriptions[*]' 2>/dev/null)" ] || return 1
+	[ -z "$(jsonfilter -i "$file" -t '@.servers[*]' 2>/dev/null)" ] || return 1
+	selected_type=$(json_type "$file" '@.selected_server' || true)
+	case "$selected_type" in ''|null) return 0 ;; *) return 1 ;; esac
+}
+
+data_result=absent
+if [ "$has_data" -eq 1 ]; then
+	if [ ! -e "$DATA_FILE" ]; then
+		temp="$DATA_FILE.tmp.$$"
+		( set -C; : > "$temp" ) 2>/dev/null || error 'cannot create a private data staging file'
+		if ! cat "$legacy_data" > "$temp" || ! chmod 600 "$temp" || ! validate_json_data "$temp"; then
+			rm -f "$temp"
+			error 'could not validate staged legacy data'
+		fi
+		mv "$temp" "$DATA_FILE" || { rm -f "$temp"; error 'could not install migrated data'; }
+		cmp -s "$DATA_FILE" "$legacy_data" || error 'migrated data did not match the legacy source'
+		data_result=imported
+	elif [ -L "$DATA_FILE" ] || ! validate_json_data "$DATA_FILE"; then
+		error 'existing Vasle data is invalid; legacy data is backed up and was not installed'
+	elif cmp -s "$DATA_FILE" "$legacy_data"; then
+		data_result=already-imported
+	elif is_empty_data "$DATA_FILE"; then
+		temp="$DATA_FILE.tmp.$$"
+		( set -C; : > "$temp" ) 2>/dev/null || error 'cannot create a private data staging file'
+		if ! cat "$legacy_data" > "$temp" || ! chmod 600 "$temp" || ! validate_json_data "$temp"; then
+			rm -f "$temp"
+			error 'could not validate staged legacy data'
+		fi
+		mv "$temp" "$DATA_FILE" || { rm -f "$temp"; error 'could not install migrated data'; }
+		cmp -s "$DATA_FILE" "$legacy_data" || error 'migrated data did not match the legacy source'
+		data_result=imported
+	else
+		error 'Vasle already contains data; legacy data is backed up and the existing profiles were left untouched' 73
+	fi
+fi
+
+# Import only the legacy scalar preferences whose semantics are known. The
+# migration never changes the enabled setting or invokes a network service.
+config_result=absent
+if [ "$has_config" -eq 1 ] && [ -f "$CONFIG_DIR/vasle" ] && command -v uci >/dev/null 2>&1; then
+	config_result=preserved
+	imported_options=''
+	copy_option() {
+		name=$1
+		default=$2
+		value=$(uci -c "$LEGACY_CONFIG_DIR" -q get "vpn_manager.main.$name" 2>/dev/null || true)
+		[ -n "$value" ] || return 0
+		case "$name:$value" in
+			provider:direct|provider:xray) ;;
+			autoconnect:0|autoconnect:1|auto_update:0|auto_update:1|public_ip:0|public_ip:1) ;;
+			refresh_hours:*)
+				case "$value" in ''|*[!0-9]*) return 0 ;; esac
+				[ "$value" -ge 1 ] && [ "$value" -le 168 ] || return 0
+				;;
+			*) return 0 ;;
+		esac
+		current=$(uci -c "$CONFIG_DIR" -q get "vasle.main.$name" 2>/dev/null || true)
+		if [ "$current" = "$default" ] || [ -z "$current" ]; then
+			uci -c "$CONFIG_DIR" set "vasle.main.$name=$value" || error 'could not stage a validated legacy preference'
+			staged=$(uci -c "$CONFIG_DIR" -q get "vasle.main.$name" 2>/dev/null || true)
+			[ "$staged" = "$value" ] || error 'a migrated preference failed verification'
+			imported_options="$imported_options $name"
+			config_result=imported
+		fi
+	}
+	copy_option provider direct
+	copy_option autoconnect 0
+	copy_option refresh_hours 6
+	copy_option auto_update 0
+	copy_option public_ip 0
+	uci -c "$CONFIG_DIR" commit vasle || error 'could not commit migrated Vasle preferences'
+	for name in $imported_options; do
+		expected=$(uci -c "$LEGACY_CONFIG_DIR" -q get "vpn_manager.main.$name" 2>/dev/null || true)
+		actual=$(uci -c "$CONFIG_DIR" -q get "vasle.main.$name" 2>/dev/null || true)
+		[ "$actual" = "$expected" ] || error 'a committed legacy preference failed verification'
+	done
+fi
+
+# Verify outputs before committing the completion marker. The marker contains
+# only static status words, not subscription URLs, server IDs, or credentials.
+if [ "$has_data" -eq 1 ]; then
+	validate_json_data "$DATA_FILE" || error 'final Vasle data validation failed'
+fi
+state="$MIGRATION_DIR/state"
+temp="$state.tmp.$$"
+( set -C; : > "$temp" ) 2>/dev/null || error 'cannot create migration completion marker'
+{
+	printf 'version=1\n'
+	printf 'data=%s\n' "$data_result"
+	printf 'config=%s\n' "$config_result"
+} > "$temp" || { rm -f "$temp"; error 'could not write migration completion marker'; }
+chmod 600 "$temp" || { rm -f "$temp"; error 'could not secure migration completion marker'; }
+mv "$temp" "$state" || { rm -f "$temp"; error 'could not finalize migration completion marker'; }
+
+printf 'vasle-migrate: completed (data: %s; preferences: %s; no network actions performed)\n' "$data_result" "$config_result"

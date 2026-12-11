@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+umask 077
+
+CRON=/etc/crontabs/root
+MARKER='# vasle subscription refresh'
+TMP=$(mktemp /etc/crontabs/.root.vasle.XXXXXX)
+trap 'rm -f "$TMP"' EXIT HUP INT TERM
+HOURS=$(uci -q get vasle.main.refresh_hours || echo 6)
+ENABLED=$(uci -q get vasle.main.auto_update || echo 0)
+
+case "$HOURS" in
+	1|3|6|12|24) ;;
+	*) HOURS=6 ;;
+esac
+
+mkdir -p /etc/crontabs
+if [ -f "$CRON" ]; then
+	awk '
+	function is_refresh(line, service) {
+		return line ~ ("^[^#]*[/]usr/bin/ubus call luci[.]" service " refreshAll ")
+	}
+	{
+		if (pending != "") {
+			if ($0 == pending_marker) { pending = ""; pending_marker = ""; next }
+			print pending
+			pending = ""
+			pending_marker = ""
+		}
+		if (is_refresh($0, "vasle") && $0 ~ /# vasle subscription refresh$/) next
+		if (is_refresh($0, "vpn_manager") && $0 ~ /# vpn-manager subscription refresh$/) next
+		if (is_refresh($0, "vasle")) { pending = $0; pending_marker = "# vasle subscription refresh"; next }
+		if (is_refresh($0, "vpn_manager")) { pending = $0; pending_marker = "# vpn-manager subscription refresh"; next }
+		print
+	}
+	END { if (pending != "") print pending }
+	' "$CRON" >"$TMP"
+else
+	: >"$TMP"
+fi
+
+if [ "$ENABLED" = 1 ]; then
+	if [ "$HOURS" = 24 ]; then
+		SCHEDULE='15 3 * * *'
+	else
+		SCHEDULE="15 */$HOURS * * *"
+	fi
+	printf "%s /usr/bin/ubus call luci.vasle refreshAll '{}' >/dev/null 2>&1 %s\n" "$SCHEDULE" "$MARKER" >>"$TMP"
+fi
+
+if [ -f "$CRON" ] && cmp -s "$CRON" "$TMP"; then
+	rm -f "$TMP"
+	trap - EXIT HUP INT TERM
+	exit 0
+fi
+chmod 600 "$TMP"
+mv -f "$TMP" "$CRON"
+trap - EXIT HUP INT TERM
+/etc/init.d/cron restart >/dev/null 2>&1 || true

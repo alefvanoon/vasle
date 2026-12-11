@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const test = require('node:test');
 
-const source = fs.readFileSync('htdocs/luci-static/resources/vpnmanager/profile.js', 'utf8');
+const source = fs.readFileSync('htdocs/luci-static/resources/vasle/profile.js', 'utf8');
 class LuCIBaseClass {}
 const baseclass = {
 	extend: function(methods) {

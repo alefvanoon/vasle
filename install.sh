@@ -1,0 +1,367 @@
+#!/bin/sh
+# Standalone Vasle installer for OpenWrt.
+# Release assets use a per-target manifest. See docs/installation.md for the format.
+
+set -eu
+umask 077
+
+VERSION=${VERSION:-latest}
+VASLE_REPOSITORY=${VASLE_REPOSITORY:-}
+VASLE_RELEASE_BASE_URL=${VASLE_RELEASE_BASE_URL:-}
+VASLE_USIGN_PUBLIC_KEY=${VASLE_USIGN_PUBLIC_KEY:-}
+YES=0
+DRY_RUN=0
+REPAIR=0
+TMP_DIR=
+BACKUP_DIR=
+INSTALL_TRANSACTION=0
+
+say() { printf '%s\n' "Vasle: $*"; }
+fail() { say "ERROR: $*" >&2; exit 1; }
+
+usage() {
+	cat <<'EOF'
+Install Vasle on a supported OpenWrt router.
+
+Usage:
+  sh install.sh [--version VERSION] [--yes] [--repair] [--dry-run]
+
+Options:
+  --version VERSION  Install an exact release (default: latest stable).
+  --yes              Skip the interactive confirmation prompt.
+  --repair           Ask the package manager to reinstall the selected package.
+  --dry-run          Validate the local router and report the release lookup; do not install.
+  --help             Show this help.
+
+Environment:
+  VERSION                    Exact version; same as --version.
+  VASLE_REPOSITORY           GitHub owner/repository; must be configured by the publisher.
+  VASLE_RELEASE_BASE_URL     HTTPS release base URL; overrides the repository URL.
+  VASLE_USIGN_PUBLIC_KEY     Trusted usign public key file required for opkg releases.
+
+The installer preserves existing settings and does not enable traffic interception.
+It requires a published, target-specific signed release. SHA-256 checksums detect
+damaged downloads but do not authenticate the publisher. apk verifies package trust
+through its configured keyring. opkg installs are blocked unless a detached usign
+signature over the manifest verifies against VASLE_USIGN_PUBLIC_KEY.
+EOF
+}
+
+valid_version() {
+	case "$1" in
+		latest) return 0 ;;
+		''|*[!A-Za-z0-9.+-]*|[!0-9]*) return 1 ;;
+	esac
+	return 0
+}
+
+cleanup() {
+	if [ -n "$TMP_DIR" ]; then rm -rf "$TMP_DIR"; fi
+	return 0
+}
+on_signal() {
+	signal=$1
+	trap - HUP INT TERM
+	if [ "$INSTALL_TRANSACTION" = 1 ] && [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ]; then
+		say "interrupted by $signal during package installation; restoring saved Vasle and legacy settings"
+		restore_existing_settings || say "WARNING: settings restore was incomplete; backup retained at $BACKUP_DIR"
+		say "package-manager state may be partial; review its status before retrying"
+	fi
+	cleanup
+	exit 1
+}
+trap cleanup 0
+trap 'on_signal HUP' HUP
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--version)
+			[ "$#" -ge 2 ] || fail "--version requires a value"
+			VERSION=$2
+			shift 2
+			;;
+		--yes|-y) YES=1; shift ;;
+		--repair) REPAIR=1; shift ;;
+		--dry-run) DRY_RUN=1; shift ;;
+		--help|-h) usage; exit 0 ;;
+		*) fail "unknown option: $1 (use --help)" ;;
+	esac
+done
+
+valid_version "$VERSION" || fail "invalid version '$VERSION'"
+[ "$(id -u)" = 0 ] || fail "run this installer as root"
+[ -r /etc/openwrt_release ] || fail "this system does not identify itself as OpenWrt (/etc/openwrt_release missing)"
+
+if [ -z "$VASLE_RELEASE_BASE_URL" ]; then
+	[ -n "$VASLE_REPOSITORY" ] || fail "release source is not configured; publisher must set VASLE_REPOSITORY or VASLE_RELEASE_BASE_URL"
+	case "$VASLE_REPOSITORY" in */*) ;; *) fail "VASLE_REPOSITORY must be owner/repository" ;; esac
+	REPOSITORY_OWNER=${VASLE_REPOSITORY%%/*}
+	REPOSITORY_NAME=${VASLE_REPOSITORY#*/}
+	[ -n "$REPOSITORY_OWNER" ] && [ -n "$REPOSITORY_NAME" ] || fail "invalid VASLE_REPOSITORY"
+	case "$REPOSITORY_OWNER$REPOSITORY_NAME" in *[!A-Za-z0-9_.-]*|*/*) fail "invalid VASLE_REPOSITORY" ;; esac
+	VASLE_RELEASE_BASE_URL="https://github.com/$VASLE_REPOSITORY/releases"
+fi
+case "$VASLE_RELEASE_BASE_URL" in
+	https://*) ;;
+	*) fail "release base URL must use HTTPS" ;;
+esac
+case "$VASLE_RELEASE_BASE_URL" in *[!A-Za-z0-9._~:/-]*) fail "release base URL contains unsupported characters" ;; esac
+
+DIST_RELEASE=$(sed -n 's/^DISTRIB_RELEASE=[^A-Za-z0-9]*\([A-Za-z0-9.+_-]*\).*$/\1/p' /etc/openwrt_release | sed -n '1p')
+DIST_TARGET=$(sed -n 's/^DISTRIB_TARGET=[^A-Za-z0-9]*\([A-Za-z0-9._/-]*\).*$/\1/p' /etc/openwrt_release | sed -n '1p')
+[ -n "$DIST_RELEASE" ] || fail "could not read OpenWrt release from /etc/openwrt_release"
+[ -n "$DIST_TARGET" ] || fail "could not read OpenWrt target from /etc/openwrt_release"
+
+if command -v apk >/dev/null 2>&1; then
+	PKG_MANAGER=apk
+	PKG_ARCH=$(apk --print-arch 2>/dev/null | sed -n '1p' || true)
+	if [ -z "$PKG_ARCH" ] && [ -r /etc/apk/arch ]; then
+		PKG_ARCH=$(awk '$1 != "all" && $1 !~ /^#/ { arch=$1 } END { print arch }' /etc/apk/arch)
+	fi
+elif command -v opkg >/dev/null 2>&1; then
+	PKG_MANAGER=opkg
+	PKG_ARCH=$(opkg print-architecture 2>/dev/null | awk '$1 == "arch" && $2 != "all" && NF >= 3 { arch=$2 } END { print arch }')
+else
+	fail "no supported package manager found (expected apk or opkg)"
+fi
+[ -n "$PKG_ARCH" ] || fail "could not determine package architecture"
+
+TARGET_SLUG=$(printf '%s' "$DIST_TARGET" | tr '/ ' '__')
+RELEASE_SLUG=$(printf '%s' "$DIST_RELEASE" | tr '/ ' '__')
+ARCH_SLUG=$(printf '%s' "$PKG_ARCH" | tr '/ ' '__')
+MANIFEST_NAME="vasle-manifest-${PKG_MANAGER}-${RELEASE_SLUG}-${TARGET_SLUG}-${ARCH_SLUG}.txt"
+if [ "$VERSION" = latest ]; then
+	MANIFEST_URL="$VASLE_RELEASE_BASE_URL/latest/download/$MANIFEST_NAME"
+else
+	MANIFEST_URL="$VASLE_RELEASE_BASE_URL/download/v$VERSION/$MANIFEST_NAME"
+fi
+
+CPU_ARCH=$(uname -m 2>/dev/null || echo unknown)
+MEM_KB=$(awk '/^MemAvailable:/ { available=$2 } /^MemFree:/ { free=$2 } END { if (available) print available; else if (free) print free; else print 0 }' /proc/meminfo 2>/dev/null || echo 0)
+if [ -d /overlay ]; then STORAGE_PATH=/overlay; else STORAGE_PATH=/; fi
+FREE_KB=$(df -Pk "$STORAGE_PATH" 2>/dev/null | awk 'NR == 2 { print $4 }')
+[ -n "$FREE_KB" ] || FREE_KB=0
+
+say "OpenWrt $DIST_RELEASE, target $DIST_TARGET, CPU $CPU_ARCH, package architecture $PKG_ARCH ($PKG_MANAGER)"
+say "Available memory: ${MEM_KB} KiB; writable storage: ${FREE_KB} KiB on $STORAGE_PATH"
+say "Release manifest: $MANIFEST_URL"
+if [ "$PKG_MANAGER" = apk ]; then
+	if apk info -e luci-app-vasle >/dev/null 2>&1; then say "Existing Vasle package detected"; fi
+	if apk info -e luci-app-vpn-manager >/dev/null 2>&1; then say "Legacy VPN Manager package detected; migration support depends on this release"; fi
+else
+	if opkg status luci-app-vasle 2>/dev/null | grep -q '^Status:.*installed'; then say "Existing Vasle package detected"; fi
+	if opkg status luci-app-vpn-manager 2>/dev/null | grep -q '^Status:.*installed'; then say "Legacy VPN Manager package detected; migration support depends on this release"; fi
+fi
+XRAY_INSTALLED=0
+if command -v apk >/dev/null 2>&1; then
+	if apk info -e xray-core >/dev/null 2>&1; then XRAY_INSTALLED=1; fi
+	if [ "$XRAY_INSTALLED" != 1 ] && [ -x /usr/bin/xray ]; then
+		XRAY_OWNER=$(apk info -W /usr/bin/xray 2>/dev/null || true)
+		case "$XRAY_OWNER" in *xray-core*) XRAY_INSTALLED=1 ;; esac
+	fi
+else
+	if opkg status xray-core 2>/dev/null | grep -q '^Status:.*installed'; then XRAY_INSTALLED=1; fi
+	if [ "$XRAY_INSTALLED" != 1 ] && [ -x /usr/bin/xray ]; then
+		XRAY_OWNER=$(opkg search /usr/bin/xray 2>/dev/null || true)
+		case "$XRAY_OWNER" in *xray-core*) XRAY_INSTALLED=1 ;; esac
+	fi
+fi
+if [ -x /usr/bin/xray ] && [ "$XRAY_INSTALLED" != 1 ]; then
+	fail "an unmanaged /usr/bin/xray exists; refusing to replace or conflict with it; install a package-managed xray-core or move it using the owning software's procedure"
+fi
+if [ "$XRAY_INSTALLED" = 1 ]; then
+	say "Package-managed Xray Core detected; Vasle will use the dependency without replacing its binary"
+else
+	say "Xray Core will be installed from the router's configured, trusted package feed as a Vasle dependency"
+fi
+for service in transparent_proxy passwall passwall2 openclash homeproxy; do
+	if [ -x "/etc/init.d/$service" ]; then
+		say "Potential proxy service detected: $service (will not be modified)"
+	fi
+done
+if [ -x /etc/init.d/xray ]; then
+	say 'Existing /etc/init.d/xray service detected; Vasle will not stop or modify it. Check for duplicate Xray listeners or traffic interception before enabling Vasle.'
+fi
+
+if [ "$DRY_RUN" = 1 ]; then
+	say "dry run complete; no files or services were changed"
+	exit 0
+fi
+
+if [ "$YES" != 1 ]; then
+	[ -t 0 ] || fail "non-interactive installation requires --yes"
+	printf 'Continue with the Vasle package installation? [y/N] '
+	read -r answer
+	case "$answer" in y|Y|yes|YES) ;; *) say "installation cancelled"; exit 0 ;; esac
+fi
+
+fetch_https() {
+	url=$1
+	dest=$2
+	case "$url" in https://*) ;; *) fail "refusing non-HTTPS download URL" ;; esac
+	if command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -q -T 30 -O "$dest" "$url"
+	elif command -v curl >/dev/null 2>&1; then
+		curl -q --fail --location --silent --show-error --connect-timeout 20 --max-time 180 --proto '=https' --proto-redir '=https' --tlsv1.2 --output "$dest" "$url"
+	else
+		fail "no known certificate-verifying TLS downloader found (expected uclient-fetch or curl)"
+	fi
+}
+
+TMP_DIR=$(mktemp -d /tmp/vasle-install.XXXXXX) || fail "could not create a private temporary directory"
+chmod 700 "$TMP_DIR"
+MANIFEST_FILE="$TMP_DIR/manifest.txt"
+PACKAGE_FILE="$TMP_DIR/package"
+fetch_https "$MANIFEST_URL" "$MANIFEST_FILE" || fail "could not download a compatible release manifest; no changes were made"
+
+if [ "$PKG_MANAGER" = opkg ]; then
+	[ -n "$VASLE_USIGN_PUBLIC_KEY" ] || fail "opkg releases require a pre-provisioned Vasle usign public key; refusing unsigned installation"
+	[ -r "$VASLE_USIGN_PUBLIC_KEY" ] || fail "cannot read VASLE_USIGN_PUBLIC_KEY; refusing unsigned installation"
+	command -v usign >/dev/null 2>&1 || fail "usign is unavailable; refusing unsigned installation"
+	MANIFEST_SIGNATURE="$TMP_DIR/manifest.txt.sig"
+	fetch_https "$MANIFEST_URL.sig" "$MANIFEST_SIGNATURE" || fail "could not download the signed manifest; refusing installation"
+	usign -V -m "$MANIFEST_FILE" -p "$VASLE_USIGN_PUBLIC_KEY" -x "$MANIFEST_SIGNATURE" >/dev/null 2>&1 || fail "release manifest signature verification failed; refusing installation"
+fi
+
+manifest_value() {
+	key=$1
+	awk -F= -v key="$key" '
+		$1 == key { count++; value=substr($0, index($0, "=") + 1) }
+		END { if (count != 1) exit 1; print value }
+	' "$MANIFEST_FILE"
+}
+
+M_VERSION=$(manifest_value version) || fail "manifest has missing or duplicate version field"
+M_RELEASE=$(manifest_value openwrt_release) || fail "manifest has missing or duplicate OpenWrt release field"
+M_TARGET=$(manifest_value target) || fail "manifest has missing or duplicate target field"
+M_MANAGER=$(manifest_value package_manager) || fail "manifest has missing or duplicate package manager field"
+M_ARCH=$(manifest_value architecture) || fail "manifest has missing or duplicate architecture field"
+M_PACKAGE=$(manifest_value package) || fail "manifest has missing or duplicate package field"
+M_SHA256=$(manifest_value sha256) || fail "manifest has missing or duplicate SHA-256 field"
+M_MIN_FREE=$(manifest_value min_free_kb) || fail "manifest has missing or duplicate minimum storage field"
+M_MIN_MEM=$(manifest_value min_mem_kb) || fail "manifest has missing or duplicate minimum memory field"
+
+valid_version "$M_VERSION" || fail "manifest contains an invalid version"
+[ "$VERSION" = latest ] || [ "$VERSION" = "$M_VERSION" ] || fail "manifest version does not match requested version"
+[ "$M_RELEASE" = "$DIST_RELEASE" ] || fail "release manifest is for OpenWrt $M_RELEASE, not $DIST_RELEASE"
+[ "$M_TARGET" = "$DIST_TARGET" ] || fail "release manifest is for target $M_TARGET, not $DIST_TARGET"
+[ "$M_MANAGER" = "$PKG_MANAGER" ] || fail "release manifest uses $M_MANAGER, not $PKG_MANAGER"
+[ "$M_ARCH" = "$PKG_ARCH" ] || fail "release manifest is for package architecture $M_ARCH, not $PKG_ARCH"
+case "$M_PACKAGE" in
+	luci-app-vasle_*_all.apk|luci-app-vasle_*_all.ipk) ;;
+	*) fail "manifest package name is invalid" ;;
+esac
+case "$M_PACKAGE" in
+	*/*|*..*|*[!A-Za-z0-9._+-]*) fail "manifest package name contains unsafe characters" ;;
+esac
+case "$M_SHA256" in
+	*[!0-9a-fA-F]*|'') fail "manifest SHA-256 is invalid" ;;
+esac
+[ "${#M_SHA256}" -eq 64 ] || fail "manifest SHA-256 must contain 64 hexadecimal characters"
+case "$M_MIN_FREE" in ''|*[!0-9]*) fail "manifest minimum storage is invalid" ;; esac
+case "$M_MIN_MEM" in ''|*[!0-9]*) fail "manifest minimum memory is invalid" ;; esac
+[ "$FREE_KB" -ge "$M_MIN_FREE" ] || fail "insufficient writable storage (need ${M_MIN_FREE} KiB, have ${FREE_KB} KiB)"
+[ "$MEM_KB" -ge "$M_MIN_MEM" ] || fail "insufficient available memory (need ${M_MIN_MEM} KiB, have ${MEM_KB} KiB)"
+
+case "$PKG_MANAGER:$M_PACKAGE" in
+	apk:*.apk|opkg:*.ipk) ;;
+	*) fail "manifest package format does not match this package manager" ;;
+esac
+
+PACKAGE_FILE="$TMP_DIR/$M_PACKAGE"
+PACKAGE_URL=$(printf '%s/%s' "${MANIFEST_URL%/*}" "$M_PACKAGE")
+fetch_https "$PACKAGE_URL" "$PACKAGE_FILE" || fail "package download failed; no package was installed"
+if ! command -v sha256sum >/dev/null 2>&1; then
+	fail "sha256sum is unavailable; refusing to install an unverifiable package"
+fi
+ACTUAL_SHA256=$(sha256sum "$PACKAGE_FILE" | awk '{ print $1 }')
+[ "$(printf '%s' "$ACTUAL_SHA256" | tr 'A-F' 'a-f')" = "$(printf '%s' "$M_SHA256" | tr 'A-F' 'a-f')" ] || fail "package checksum mismatch; refusing installation"
+
+say "Refreshing $PKG_MANAGER package indexes to resolve Xray and kernel dependencies"
+if [ "$PKG_MANAGER" = apk ]; then
+	apk update || fail "could not refresh trusted APK package indexes; no package was installed"
+else
+	opkg update || fail "could not refresh trusted opkg package indexes; no package was installed"
+fi
+
+backup_path() {
+	source_path=$1
+	[ -e "$source_path" ] || return 0
+	if [ -L "$source_path" ] || { [ -d "$source_path" ] && [ -n "$(find "$source_path" -type l 2>/dev/null)" ]; }; then
+		fail "refusing to back up a symbolic-link settings path"
+	fi
+	backup_path="$BACKUP_DIR$source_path"
+	mkdir -p "$(dirname "$backup_path")"
+	if [ -d "$source_path" ]; then
+		cp -Rp "$source_path" "$backup_path"
+	else
+		cp -p "$source_path" "$backup_path"
+	fi
+}
+
+restore_existing_settings() {
+	for restore_path in /etc/config/vasle /etc/config/vpn_manager /etc/vasle /etc/vpn-manager; do
+		backup_path="$BACKUP_DIR$restore_path"
+		if [ -L "$restore_path" ] || { [ -d "$restore_path" ] && [ -n "$(find "$restore_path" -type l 2>/dev/null)" ]; }; then
+			say "WARNING: refusing to restore through a symbolic link at a saved settings path"
+			continue
+		fi
+		if [ -d "$backup_path" ]; then
+			mkdir -p "$restore_path"
+			cp -Rp "$backup_path/." "$restore_path/" || say "WARNING: could not fully restore $restore_path"
+		elif [ -f "$backup_path" ]; then
+			mkdir -p "$(dirname "$restore_path")"
+			cp -p "$backup_path" "$restore_path" || say "WARNING: could not restore $restore_path"
+		fi
+	done
+
+}
+
+if [ -L /root/vasle-backups ]; then
+	fail "refusing to store settings backups through a symbolic link"
+fi
+mkdir -p /root/vasle-backups
+chmod 700 /root/vasle-backups
+BACKUP_DIR="/root/vasle-backups/install-$(date +%Y%m%d%H%M%S)-$$"
+mkdir "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+for path in /etc/config/vasle /etc/config/vpn_manager /etc/vasle /etc/vpn-manager; do
+	backup_path "$path"
+done
+
+say "Saved existing Vasle/legacy settings to $BACKUP_DIR"
+say "Installing $M_PACKAGE through $PKG_MANAGER"
+INSTALL_TRANSACTION=1
+if [ "$PKG_MANAGER" = apk ]; then
+	if [ "$REPAIR" = 1 ]; then
+		apk add --reinstall "$PACKAGE_FILE"
+	else
+		apk add "$PACKAGE_FILE"
+	fi
+else
+	if [ "$REPAIR" = 1 ]; then
+		opkg install --force-reinstall "$PACKAGE_FILE"
+	else
+		opkg install "$PACKAGE_FILE"
+	fi
+fi || {
+	restore_existing_settings
+	fail "package manager installation failed; existing settings were restored where possible; backup: $BACKUP_DIR"
+}
+INSTALL_TRANSACTION=0
+
+if [ -e /etc/config/vpn_manager ] || [ -e /etc/vpn-manager/data.json ]; then
+	MIGRATION_STATUS=$(cat /etc/vasle/migration-status 2>/dev/null || true)
+	if [ "$MIGRATION_STATUS" != complete ]; then
+		say 'Package installation completed, but legacy VPN Manager migration is incomplete.'
+		say 'The original legacy configuration was preserved; inspect /etc/vasle/migration-status and migration logs before retrying.'
+		say "Settings backup: $BACKUP_DIR"
+		exit 2
+	fi
+fi
+
+say "Vasle $M_VERSION package installation completed"
+say "Open LuCI and navigate to Services → Vasle. Traffic interception remains off until explicitly enabled."
+say "Settings backup: $BACKUP_DIR"

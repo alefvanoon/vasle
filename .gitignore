@@ -1,0 +1,18 @@
+# Personal router backups and generated deployment artifacts
+/backups/
+/local-private/
+/dist/*.ipk
+/dist/*.tar.gz
+
+# Local test/build output
+/build/
+/package/build_dir/
+/package/staging_dir/
+*.log
+.DS_Store
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo

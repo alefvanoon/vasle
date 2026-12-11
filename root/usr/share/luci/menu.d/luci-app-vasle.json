@@ -1,0 +1,13 @@
+{
+	"admin/services/vasle": {
+		"title": "Vasle",
+		"order": 45,
+		"action": {
+			"type": "view",
+			"path": "vasle"
+		},
+		"depends": {
+			"acl": [ "luci-app-vasle" ]
+		}
+	}
+}
