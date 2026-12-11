@@ -8,7 +8,10 @@ umask 077
 DATA_FILE=/etc/vasle/data.json
 XRAY_CONFIG=/etc/vasle/xray.json
 XRAY_READY=/var/run/vasle/xray.ready
+BYPASS_IPV4='{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 }'
+BYPASS_IPV6='{ ::/128, ::1/128, ::ffff:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, 100::/64, 2001::/23, 2001:db8::/32, 2002::/16, fc00::/7, fe80::/10, ff00::/8 }'
 PROC_DIR=/proc
+GROUP_FILE=/etc/group
 RUN_DIR=/var/run/vasle
 STATE_FILE=/var/run/vasle/network.state
 NFT_TABLE=vasle
@@ -385,6 +388,30 @@ EOF
 	return 1
 }
 
+router_output_rules() {
+	[ "$PROXY_ROUTER" = 1 ] || return 0
+	cat <<EOF
+	chain router_output {
+		type route hook output priority mangle; policy accept;
+		meta skgid $XRAY_GID return
+		ct direction reply return
+		oifname "lo" return
+		fib daddr type { local, broadcast, multicast } return
+		ip daddr $BYPASS_IPV4 return
+		ip6 daddr $BYPASS_IPV6 return
+		meta l4proto { tcp, udp } th dport 53 return
+		meta l4proto { tcp, udp } meta mark set (meta mark | $mark)
+	}
+EOF
+}
+
+router_prerouting_rules() {
+	[ "$PROXY_ROUTER" = 1 ] || return 0
+	cat <<EOF
+		iifname "lo" meta mark & $mark == $mark meta l4proto { tcp, udp } tproxy to :$NFT_PORT accept
+EOF
+}
+
 write_nft_rules() {
 	NFT_FILE=$(mktemp "$RUN_DIR/.rules.XXXXXX") || {
 		fail "could not create a private nftables candidate"
@@ -398,18 +425,21 @@ write_nft_rules() {
 		}
 	fi
 	mark=$(mark_hex "$MARK")
+	router_output=$(router_output_rules) && router_prerouting=$(router_prerouting_rules) || return 1
 	if ! cat >>"$NFT_FILE" <<EOF
 table inet vasle {
 	comment "vasle-managed-v1"
 	chain prerouting {
 		type filter hook prerouting priority mangle; policy accept;
+$router_prerouting
 		iifname "$LAN_IF" fib daddr type local return
 		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 return
-		iifname "$LAN_IF" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 } return
-		iifname "$LAN_IF" ip6 daddr { ::/128, ::1/128, ::ffff:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, 100::/64, 2001::/23, 2001:db8::/32, 2002::/16, fc00::/7, fe80::/10, ff00::/8 } return
+		iifname "$LAN_IF" ip daddr $BYPASS_IPV4 return
+		iifname "$LAN_IF" ip6 daddr $BYPASS_IPV6 return
 		iifname "$LAN_IF" meta l4proto tcp tproxy to :$NFT_PORT meta mark set (meta mark | $mark) accept
 		iifname "$LAN_IF" meta l4proto udp tproxy to :$NFT_PORT meta mark set (meta mark | $mark) accept
 	}
+$router_output
 }
 EOF
 	then
@@ -922,6 +952,14 @@ check_xray_ready() {
 		*"$XRAY_BIN"*"$XRAY_CONFIG"*) ;;
 		*) fail "managed Xray process is not using the Vasle binary and configuration"; return 1 ;;
 	esac
+	if [ "$validate_config" = 1 ] && [ "$PROXY_ROUTER" = 1 ]; then
+		XRAY_GID=$(awk -F: '$1 == "vasle-xray" { print $3 }' "$GROUP_FILE" 2>/dev/null)
+		xray_socket_gid=$(awk '$1 == "Gid:" { print $5 }' "$PROC_DIR/$pid/status" 2>/dev/null)
+		if ! valid_uint "$XRAY_GID" || [ "$XRAY_GID" -eq 0 ] || [ "$XRAY_GID" != "$xray_socket_gid" ]; then
+			fail "Xray does not have the dedicated socket group; router interception was refused"
+			return 1
+		fi
+	fi
 	if [ "$validate_config" = 1 ]; then
 		"$XRAY_BIN" run -test -c "$XRAY_CONFIG" >/dev/null 2>&1 || {
 			fail "Xray configuration validation failed; interception was not enabled"
@@ -949,6 +987,7 @@ detect_lan_interface() {
 }
 
 load_policy() {
+	PROXY_ROUTER=$(uci_value proxy_router)
 	MARK=$(uci_value fwmark)
 	[ -n "$MARK" ] || MARK=$DEFAULT_MARK
 	ROUTE_TABLE=$(uci_value routing_table)

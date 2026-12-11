@@ -39,7 +39,8 @@ function harness(t, options = {}) {
 		STATE_FILE: path.join(run, 'network.state'),
 		LOCK_DIR: path.join(run, 'network.lock')
 	};
-	let helper = source;
+	let helper = source.replace('GROUP_FILE=/etc/group', `GROUP_FILE=${path.join(root, 'group')}`);
+	fs.writeFileSync(path.join(root, 'group'), 'vasle-xray:x:1234:\n');
 	const originals = {
 		DATA_FILE: '/etc/vasle/data.json',
 		XRAY_CONFIG: '/etc/vasle/xray.json',
@@ -66,6 +67,7 @@ if [ -d "$path" ]; then printf '0 700\n'; else printf '0 600\n'; fi
 if [ "$1" = -q ]; then shift; fi
 [ "$1" = get ] || exit 1
 case "$2" in
+  vasle.main.proxy_router) printf '%s\n' "$V_PROXY_ROUTER" ;;
   vasle.main.enabled) printf '%s\n' "$V_ENABLED" ;;
   vasle.main.lan_interface) printf '%s\n' "$V_LAN_INTERFACE" ;;
   vasle.main.fwmark) printf '%s\n' "$V_FWMARK" ;;
@@ -143,6 +145,7 @@ esac
 		PATH: `${bin}:${process.env.PATH}`,
 		MOCK_ROOT: root,
 		V_ENABLED: options.enabled ?? '1',
+		V_PROXY_ROUTER: options.proxyRouter ?? '0',
 		V_SELECTED_SERVER: options.selectedServer ?? 'server-1',
 		V_CONFLICT: options.conflict ?? '0',
 		V_LAN_INTERFACE: options.lanInterface ?? '',
@@ -166,6 +169,8 @@ esac
 		const procId = String(process.pid);
 		const xrayBinary = options.primaryXray === false ? paths.XRAY_BIN_ALT : paths.XRAY_BIN;
 		fs.mkdirSync(path.join(proc, procId), { recursive: true });
+		const xrayGid = options.xrayGid ?? '1234';
+		fs.writeFileSync(path.join(proc, procId, 'status'), `Gid:\t${xrayGid}\t${xrayGid}\t${xrayGid}\t${xrayGid}\n`);
 		fs.writeFileSync(path.join(proc, procId, 'cmdline'), `${xrayBinary} run -c ${paths.XRAY_CONFIG}\0`, { mode: 0o600 });
 		fs.writeFileSync(paths.XRAY_READY, `selected_server=server-1\nconfig_sha256=${hash}\npid=${procId}\n`, { mode: 0o600 });
 		return { config, hash };
@@ -427,4 +432,37 @@ test('stop removes the precise owned state and leaves unrelated nft tables alone
 	assert.equal(fs.existsSync(path.join(h.root, 'routes-6')), false);
 	assert.equal(fs.existsSync(h.paths.STATE_FILE), false);
 	assert.doesNotMatch(fs.readFileSync(h.commandLog, 'utf8'), /flush|delete table inet (?!vasle)/);
+});
+
+test('router interception marks original outbound packets and exempts the live Xray socket group', (t) => {
+	const h = harness(t, { proxyRouter: '1' });
+	h.prepareXray();
+	const start = h.runHelper('start');
+	assert.equal(start.status, 0, start.stdout + start.stderr);
+	const candidate = fs.readFileSync(path.join(h.root, 'candidate.nft'), 'utf8');
+	assert.match(candidate, /iifname "lo" meta mark & 0x100 == 0x100 .* tproxy to :12345/);
+	assert.match(candidate, /type route hook output priority mangle/);
+	assert.match(candidate, /meta skgid 1234 return/);
+	assert.match(candidate, /ct direction reply return/);
+	assert.match(candidate, /th dport 53 return/);
+	assert.equal(h.runHelper('stop').status, 0);
+	assert.equal(fs.existsSync(path.join(h.root, 'nft-table')), false);
+});
+
+test('router interception refuses to install rules when Xray has the wrong socket group', (t) => {
+	const h = harness(t, { proxyRouter: '1', xrayGid: '0' });
+	h.prepareXray();
+	const start = h.runHelper('start');
+	assert.notEqual(start.status, 0);
+	assert.match(start.stdout + start.stderr, /dedicated socket group/);
+	assert.equal(fs.existsSync(path.join(h.root, 'candidate.nft')), false);
+});
+
+test('ordinary LAN interception omits router output rules by default', (t) => {
+	const h = harness(t);
+	h.prepareXray();
+	const start = h.runHelper('start');
+	assert.equal(start.status, 0, start.stdout + start.stderr);
+	const candidate = fs.readFileSync(path.join(h.root, 'candidate.nft'), 'utf8');
+	assert.doesNotMatch(candidate, /hook output|iifname "lo"/);
 });

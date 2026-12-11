@@ -9,7 +9,7 @@ endif
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vasle
-PKG_RELEASE:=1
+PKG_RELEASE:=10
 PKG_LICENSE:=Unspecified
 PKG_MAINTAINER:=Vasle contributors
 PKGARCH:=all
@@ -22,6 +22,7 @@ define Package/luci-app-vasle
 	CATEGORY:=LuCI
 	SUBMENU:=3. Applications
 	TITLE:=Vasle Xray VPN Manager
+	USERID:=:vasle-xray
 	DEPENDS:=+luci-base +rpcd-mod-luci +firewall4 +nftables +ip-full +jsonfilter +curl +xray-core +kmod-nft-tproxy +kmod-nft-fib
 endef
 
@@ -62,6 +63,10 @@ define Package/luci-app-vasle/postinst
 if [ -L /etc/vasle ]; then
 	echo 'Vasle: refusing to set permissions through a symbolic link at /etc/vasle' >&2
 	exit 1
+fi
+if ! grep -q '^vasle-xray:' /etc/group; then
+	. /lib/functions.sh
+	group_add_next vasle-xray >/dev/null || exit 1
 fi
 mkdir -p /etc/vasle
 [ -d /etc/vasle ] && [ ! -L /etc/vasle ] || { echo 'Vasle: unsafe data directory' >&2; exit 1; }

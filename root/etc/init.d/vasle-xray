@@ -40,6 +40,9 @@ start_service() {
 
 	procd_open_instance
 	procd_set_param command "$XRAY_RUNNER"
+	if awk -F: '$1 == "vasle-xray" && $3 > 0 { found = 1 } END { exit !found }' /etc/group; then
+		procd_set_param group vasle-xray
+	fi
 	procd_set_param respawn 3600 5 5
 	procd_set_param stdout 1
 	procd_set_param stderr 1

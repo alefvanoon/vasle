@@ -183,6 +183,7 @@ function settings() {
 		provider: c.get('vasle', 'main', 'provider') || 'direct',
 		enabled: c.get('vasle', 'main', 'enabled') == '1',
 		autoconnect: c.get('vasle', 'main', 'autoconnect') == '1',
+		proxy_router: c.get('vasle', 'main', 'proxy_router') == '1',
 		refresh_hours: +(c.get('vasle', 'main', 'refresh_hours') || 6),
 		auto_update: c.get('vasle', 'main', 'auto_update') == '1',
 		public_ip: c.get('vasle', 'main', 'public_ip') == '1',
@@ -1503,6 +1504,7 @@ function status() {
 	return {
 		provider: cfg.provider,
 		autoconnect: cfg.autoconnect,
+		proxy_router: cfg.proxy_router,
 		auto_update: cfg.auto_update,
 		refresh_hours: cfg.refresh_hours,
 		public_ip_enabled: cfg.public_ip,
@@ -1907,6 +1909,13 @@ function internetTest() {
 	return { ok: code == 204 || (code >= 200 && code < 400), http_status: code, seconds: elapsed, detail: code ? 'Received an HTTP response' : 'Internet connectivity check failed' };
 }
 
+function setRouterProxy(request) {
+	let enabled = request.args?.enabled;
+	if (type(enabled) != 'bool')
+		return { error: 'Invalid router traffic setting' };
+	return setSetting('proxy_router', enabled ? '1' : '0') ? { result: true } : { error: 'Could not save router traffic setting' };
+}
+
 function setPublicIp(request) {
 	let enabled = request.args?.enabled;
 	if (type(enabled) != 'bool') return { error: 'Invalid public IP setting' };
@@ -2025,6 +2034,7 @@ const methods = {
 	setProvider: { args: { provider: '' }, call: setProvider },
 	serviceAction: { args: { action: '' }, call: serviceAction },
 	setAutostart: { args: { enabled: true }, call: setAutostart },
+	setRouterProxy: { args: { enabled: true }, call: setRouterProxy },
 	setPublicIp: { args: { enabled: true }, call: setPublicIp },
 	setAutoUpdate: { args: { enabled: true, hours: 0 }, call: setAutoUpdate },
 	testLatency: { args: { id: '' }, call: testLatency },
