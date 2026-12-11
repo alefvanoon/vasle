@@ -1,40 +1,21 @@
 # Release process
 
-## Current state
+Vasle is a release candidate. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
 
-Vasle is not ready for a public release. The repository has a host CI workflow, but no release workflow, no verified OpenWrt target matrix, no package artifacts, no publisher identity, no license grant, and no configured signing keys. Do not tag or publish a release from this checkout.
+## Development builds
 
-The current release checklist is authoritative. A successful host test or package build alone is not enough to claim OpenWrt support. In particular, this checkout has not been built with an OpenWrt SDK or installed and tested on an isolated OpenWrt image. Its local Git history also contains a router backup, so publishing the current repository history would expose data that is deliberately excluded from the current source snapshot. History remediation requires owner approval.
+Run **OpenWrt packages** manually on the intended commit. With **Create a GitHub draft release** disabled, the workflow uploads development packages and SHA-256 files as GitHub Actions artifacts.
 
-## Required before release automation
+| OpenWrt SDK | Package | Status |
+| --- | --- | --- |
+| [25.12.6](https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/) | APK | Current target |
+| [24.10.8](https://downloads.openwrt.org/releases/24.10.8/targets/x86/64/) | IPK | Legacy build candidate |
+| [23.05.6](https://downloads.openwrt.org/releases/23.05.6/targets/x86/64/) | IPK | Legacy build candidate |
 
-The repository owner must first establish and verify:
+The workflow pins the published SDK checksum for each build. The x86/64 SDKs generate packages from the architecture-independent `PKGARCH:=all` recipe. Routers still need matching OpenWrt feeds with Xray, the required kernel modules, and the other dependencies. See the [compatibility matrix](compatibility.md) for verified runtime coverage. Older OpenWrt series and snapshots are outside this build matrix.
 
-1. A clean public repository identity and an owner-approved plan for private historical data.
-2. Rights ownership, a compatible license, and required third-party notices.
-3. An exact supported OpenWrt release, SDK, target, package manager, architecture, and Xray dependency for each claimed build.
-4. OpenWrt package builds and isolated install, upgrade, remove, and network tests for each claimed target.
-5. A publisher signing key and a trusted provisioning path for routers. SHA-256 checksums alone do not authenticate the publisher. `opkg` manifests require a trusted `usign` key; APK package authenticity depends on a trusted APK keyring.
-6. Working and independently tested Vasle/Xray updater, restore, rollback, and recovery behavior, or a formally reduced product scope reflected in the UI and documentation.
-7. Release artifact names and manifest schema matching `install.sh`, plus CI that builds those exact artifacts and verifies signatures and checksums.
+## Draft releases
 
-Until these inputs exist, adding a workflow that uploads or signs nominal artifacts would imply support and trust configuration that have not been established. CI must remain non-publishing and least-privileged.
+After the owner approves a clean repository and the release checklist, configure required reviewers for the GitHub `release` environment and set the repository variable `VASLE_DRAFT_RELEASE_ENABLED` to `true`. Dispatch the workflow on an existing tag named `v` followed by the contents of `VERSION`, and select **Create a GitHub draft release**. All matrix builds must succeed. The workflow verifies the downloaded checksums and creates a draft prerelease with the build assets.
 
-## Release commands after the gate is cleared
-
-After the owner configures the repository, signs off the checklist, and explicitly authorizes publication, the project version is read from `VERSION`. Run the complete checks and build against the matching OpenWrt buildroot:
-
-```sh
-make check
-make package OPENWRT_BUILDROOT=/path/to/the/matching/openwrt-buildroot
-```
-
-Then verify the exact package set and target-specific signed release manifests using the configured release process. Only after those checks pass should the authorized maintainer create and push a release tag. The tag and branch names, signing key, repository owner, and actual artifact set must come from the configured publisher; this document intentionally does not invent them.
-
-The install command becomes usable only after the repository owner and release source are configured and a compatible signed release is published:
-
-```sh
-wget -O /tmp/vasle-install.sh https://raw.githubusercontent.com/<OWNER>/vasle/main/install.sh && sh /tmp/vasle-install.sh
-```
-
-The `<OWNER>` placeholder is not a real repository identity. Do not run this command as an installation method until the compatibility matrix, release metadata, and trust bootstrap are complete.
+Before making a release public, verify the target packages in isolated OpenWrt environments and sign the distribution with the approved publisher keys. Checksums cover artifact integrity. Router-side publisher authentication and the signed metadata required by `install.sh` remain separate release gates.

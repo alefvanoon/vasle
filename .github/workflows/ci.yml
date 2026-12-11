@@ -61,18 +61,28 @@ jobs:
           "$RUNNER_TEMP/gitleaks" dir --redact=100 --no-banner \
             --log-level=error "$source_dir"
 
-      - name: Check JavaScript syntax
-        shell: bash
-        run: find htdocs -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
+      - name: Check whitespace errors
+        run: git diff --check HEAD^1 HEAD
 
-      - name: Check shell syntax
-        shell: bash
-        run: |
-          find . -path './.git' -prune -o -type f -name '*.sh' -print0 |
-            xargs -0 -r -n1 sh -n
-          for file in root/usr/bin/vasle root/usr/libexec/vasle/* root/etc/init.d/vasle*; do
-            [ ! -f "$file" ] || sh -n "$file"
-          done
+  syntax:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          check-latest: false
+          package-manager-cache: false
+
+      - name: Check JavaScript and shell syntax
+        run: make syntax
 
       - name: Run ShellCheck
         run: |
@@ -121,7 +131,4 @@ jobs:
           # dynamic here; `fs` is resolved from the compiler build directory.
           LD_LIBRARY_PATH="$build_dir:$build_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             "$ucode_bin" -L "$build_dir" -cdynlink=uci,dynlink=luci.sys \
-            -o "$RUNNER_TEMP/luci.vasle.uc" root/usr/share/rpcd/ucode/luci.vasle
-
-      - name: Check whitespace errors
-        run: git diff --check HEAD^1 HEAD
+            -o "$RUNNER_TEMP/luci.vasle.uc" root/usr/share/rpcd/ucode/luci.vasle.uc

@@ -102,7 +102,10 @@ case "$kind:$action" in
     if [ "$family" = 6 ] && [ "$V_FAIL_AFTER_RULE6_ADD" = 1 ]; then exit 19; fi
     ;;
   rule:del) rm -f "$D/rules-$family" ;;
-  route:show) cat "$D/routes-$family" 2>/dev/null || true ;;
+  route:show)
+    if [ "$V_EMPTY_ROUTE_TABLE" = 1 ] && [ ! -f "$D/routes-$family" ]; then printf 'Error: ipv%s: FIB table does not exist.\n' "$([ "$family" = 4 ] && printf 4 || printf 6)"; exit 2; fi
+    cat "$D/routes-$family" 2>/dev/null || true
+    ;;
   route:add)
     if [ "$family" = 4 ]; then printf 'local default dev lo proto unspec scope host\n' >"$D/routes-$family";
     else printf 'local ::/0 dev lo proto unspec metric 0 pref medium\n' >"$D/routes-$family"; fi
@@ -156,6 +159,7 @@ esac
 		V_REJECT_NFT: options.rejectNft ?? '0',
 		V_FAIL_AFTER_ROUTE4_ADD: options.failAfterRoute4Add ?? '0',
 		V_FAIL_AFTER_RULE6_ADD: options.failAfterRule6Add ?? '0',
+		V_EMPTY_ROUTE_TABLE: options.emptyRouteTable ?? '0',
 		V_LAN_DEVICE: options.lanDevice ?? 'br-lan'
 	};
 	const runHelper = (action) => spawnSync('/bin/sh', [helperPath, action], { env, encoding: 'utf8' });
@@ -200,6 +204,22 @@ test('read-only status reports clean direct mode without creating runtime state'
 	assert.equal(result.stdout.trim(), 'inactive');
 	assert.equal(fs.existsSync(h.paths.RUN_DIR), false);
 	assert.equal(fs.existsSync(path.join(h.root, 'nft-table')), false);
+});
+
+test('read-only status treats OpenWrt missing FIB tables as empty in clean direct mode', (t) => {
+	const h = harness(t, { enabled: '0', emptyRouteTable: '1' });
+	const result = h.runHelper('status');
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.stdout.trim(), 'inactive');
+	assert.equal(fs.existsSync(h.paths.RUN_DIR), false);
+});
+
+test('first activation treats OpenWrt missing FIB tables as empty before adding Vasle routes', (t) => {
+	const h = harness(t, { enabled: '1', emptyRouteTable: '1' });
+	h.prepareXray();
+	const result = h.runHelper('start');
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(h.runHelper('status').stdout.trim(), 'active');
 });
 
 test('read-only status reports clean cleanup as inactive while interception remains enabled in UCI', (t) => {

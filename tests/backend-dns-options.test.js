@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 
-const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle', 'utf8');
+const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle.uc', 'utf8');
 const view = fs.readFileSync('htdocs/luci-static/resources/view/vasle.js', 'utf8');
 
 test('DoH validator dependencies are declared before the DNS options validator', () => {
