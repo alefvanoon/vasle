@@ -27,7 +27,7 @@ jobs:
           package-manager-cache: false
 
       - name: Run host regression tests
-        run: node --test tests/*.test.js
+        run: node --experimental-strip-types --test tests/*.test.mts
 
       - name: Install pinned Gitleaks
         shell: bash
@@ -80,6 +80,12 @@ jobs:
           node-version: 22
           check-latest: false
           package-manager-cache: false
+
+      - name: Install frontend tools
+        run: npm ci --ignore-scripts
+
+      - name: Check TypeScript, style, and generated LuCI assets
+        run: npm run check:frontend
 
       - name: Check JavaScript and shell syntax
         run: make syntax

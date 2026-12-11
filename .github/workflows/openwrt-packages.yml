@@ -15,7 +15,26 @@ concurrency:
   group: openwrt-packages-${{ github.ref }}
 
 jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Verify generated LuCI assets
+        run: |
+          npm ci --ignore-scripts
+          npm run check:frontend
+
   build:
+    needs: frontend
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:

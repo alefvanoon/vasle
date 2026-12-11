@@ -2,7 +2,7 @@
 
 ## Host prerequisites
 
-- Node.js with the built-in test runner.
+- Node.js 22 with npm for frontend builds and the built-in test runner.
 - A POSIX shell for syntax-checking shell scripts.
 - OpenWrt SDKs and isolated OpenWrt images for package and runtime integration work.
 
@@ -13,15 +13,17 @@ The router itself is not a development test environment. Use sanitized fixtures 
 From the repository root:
 
 ```sh
-node --test tests/*.test.js
-node --check htdocs/luci-static/resources/view/vasle.js
-node --check htdocs/luci-static/resources/vasle/profile.js
-for file in install.sh root/usr/bin/vasle root/usr/libexec/vasle/* root/etc/init.d/vasle*; do
-  [ ! -f "$file" ] || sh -n "$file"
-done
+npm ci --ignore-scripts
+make check
 ```
 
-`make check` runs the host suite, JavaScript and shell syntax checks, and tracked-file whitespace validation. GitHub CI additionally builds a pinned upstream Ucode compiler and compiles the rpcd module to bytecode. That checks source syntax but does not execute OpenWrt-specific `uci`, `luci.sys`, or ubus modules.
+`make check` runs the host suite, source formatting checks, strict TypeScript compilation, generated-asset verification, JavaScript and shell syntax checks, and tracked-file whitespace validation. GitHub CI additionally builds a pinned upstream Ucode compiler and compiles the rpcd module to bytecode. That checks source syntax but does not execute OpenWrt-specific `uci`, `luci.sys`, or ubus modules.
+
+## LuCI frontend
+
+Edit the TypeScript sources in `frontend/` using [Google's TypeScript style guide](https://google.github.io/styleguide/tsguide.html). Run `npm run build` after editing and include the regenerated LuCI JavaScript in the same commit. `npm run check:frontend` checks source formatting and compares the build output with the packaged assets byte for byte.
+
+The generated assets keep LuCI's dependency directives and existing resource paths. The SDK packages those files directly. The compiler and its development dependencies are only needed on the build host.
 
 ## OpenWrt checks still needed
 
@@ -29,7 +31,7 @@ For each target row in the [compatibility matrix](compatibility.md), test packag
 
 Record exact commands, target image/SDK, test result, and whether the test is mocked, virtualized, or physical. Never convert “not run” into “passed.”
 
-See [release process](releasing.md) for the current publication gate. CI currently checks the source tree only; there is no package build or publishing workflow.
+See [release process](releasing.md) for the current publication gate. The OpenWrt package workflow verifies the generated frontend before handing it to the SDK.
 
 ## Current limits
 

@@ -15,7 +15,9 @@ Vasle is under active development and does not yet have a stable release or appr
 Run the checks relevant to your change. The current baseline includes:
 
 ```sh
-node --test tests/*.test.js
+npm ci --ignore-scripts
+npm run check:frontend
+node --experimental-strip-types --test tests/*.test.mts
 node --check htdocs/luci-static/resources/view/vasle.js
 node --check htdocs/luci-static/resources/vasle/profile.js
 for file in install.sh root/usr/bin/vasle root/usr/libexec/vasle/* root/etc/init.d/vasle*; do sh -n "$file"; done

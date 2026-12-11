@@ -1,0 +1,19 @@
+{
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3"
+  },
+  "private": true,
+  "scripts": {
+    "build": "tsc && node --experimental-strip-types tools/build-luci.mts",
+    "lint": "prettier --check frontend tests tools",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.host.json",
+    "check:frontend": "npm run lint && tsc -p tsconfig.host.json && tsc && node --experimental-strip-types tools/build-luci.mts --check"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "bracketSpacing": false,
+    "trailingComma": "es5"
+  }
+}
