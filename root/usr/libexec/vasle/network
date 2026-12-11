@@ -320,10 +320,15 @@ EOF
 
 route_table_conflict() {
 	family=$1
-	routes=$(ip "-$family" route show table "$ROUTE_TABLE" 2>/dev/null) || {
-		fail "IPv$family routing table inspection failed"
-		return 1
-	}
+	route_output=$(ip "-$family" route show table "$ROUTE_TABLE" 2>&1)
+	route_result=$?
+	if [ "$route_result" != 0 ]; then
+		case "$route_output" in
+			*'FIB table does not exist'*) route_output= ;;
+			*) fail "IPv$family routing table inspection failed"; return 1 ;;
+		esac
+	fi
+	routes=$route_output
 	[ -n "$routes" ] || {
 		[ "$ACTIVE_STATE" = 0 ] && return 0
 		fail "the Vasle IPv$family local route is missing"
@@ -813,10 +818,15 @@ network_status() {
 			return $?
 		fi
 		for family in 4 6; do
-			routes=$(ip "-$family" route show table "$ROUTE_TABLE" 2>/dev/null) || {
-				emit_status unhealthy 1
-				return $?
-			}
+			route_output=$(ip "-$family" route show table "$ROUTE_TABLE" 2>&1)
+			route_result=$?
+			if [ "$route_result" != 0 ]; then
+				case "$route_output" in
+					*'FIB table does not exist'*) route_output= ;;
+					*) emit_status unhealthy 1; return $? ;;
+				esac
+			fi
+			routes=$route_output
 			if [ -n "$routes" ]; then
 				emit_status unhealthy 1
 				return $?

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 
-const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle', 'utf8');
+const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle.uc', 'utf8');
 
 test('Xray candidate config filename keeps the JSON extension', () => {
 	const match = source.match(/let candidatePath = '([^']+)'/);
@@ -29,4 +29,11 @@ test('candidate configs are validated before install and the previous config is 
 	assert.ok(apply.indexOf('run -test -c') < apply.indexOf('/bin/mv -f'));
 	assert.match(apply, /xray-last-good\.json/);
 	assert.match(apply, /previous config was restored/);
+});
+
+test('Xray binary discovery uses Ucode access() boolean semantics', () => {
+	const apply = source.match(/function applyCandidate\(candidate, forceRestart\) \{[\s\S]*?\n\}/)?.[0];
+	assert.ok(apply, 'candidate application method exists');
+	assert.match(apply, /access\('\/usr\/bin\/xray', 'x'\) \?/);
+	assert.doesNotMatch(apply, /access\([^\n]+\)\s*==\s*0/);
 });

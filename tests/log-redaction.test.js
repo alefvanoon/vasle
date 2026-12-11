@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 
-const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle', 'utf8');
+const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle.uc', 'utf8');
 const declaration = source.match(/^const SENSITIVE_LOG_LINE = (\/.*\/)i;$/m);
 assert.ok(declaration, 'backend must declare a single sensitive-field matcher');
 const sensitiveField = new RegExp(declaration[1].slice(1, -1), 'i');

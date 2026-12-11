@@ -13,7 +13,7 @@ const ARMAN_TOKEN = `${ARMAN_DIR}/user-data/local-api.token`;
 const ARMAN_CONFIG = `${ARMAN_DIR}/user-data/config.json`;
 const RPC_TIMEOUT = 30;
 const PRIVATE_TMP_DIR = '/tmp/vasle-tmp';
-const SENSITIVE_LOG_LINE = /['"]?(?:password|token|secret|private[_ -]?key|uuid|authorization|access[_ -]?token|refresh[_ -]?token|id[_ -]?token|client[_ -]?secret|auth(?:orization|entication)?|bearer|cookie|credential|api[_ -]?key|subscription[_ -]?url)['"]?\s*[:= ]/i;
+const SENSITIVE_LOG_LINE = /['"]?(password|token|secret|private[_ -]?key|uuid|authorization|access[_ -]?token|refresh[_ -]?token|id[_ -]?token|client[_ -]?secret|auth(orization|entication)?|bearer|cookie|credential|api[_ -]?key|subscription[_ -]?url)['"]?\s*[:= ]/i;
 let tempCounter = 0;
 
 function shellquote(value) {
@@ -132,28 +132,6 @@ function curlConfigQuote(value) {
 	return `"${value}"`;
 }
 
-function fetchSubscription(url, timeout) {
-	let endpoint = subscriptionUrlParts(url);
-	if (!endpoint)
-		return '';
-
-	let address = resolveSubscriptionAddress(endpoint.host);
-	if (!address)
-		return '';
-
-	let resolveAddress = index(address, ':') >= 0 ? `[${address}]` : address;
-	let resolve = `${endpoint.host}:${endpoint.port}:${resolveAddress}`;
-	/* Pin this request to a validated DNS answer. Do not follow redirects: each
-	 * redirect would require a fresh address check and a new pinned request. */
-	let config = `url = ${curlConfigQuote(url)}\nproto = "=https"\nmax-time = ${timeout}\nmax-filesize = 4194304\nsilent\nshow-error\nfail\n`;
-	config += `resolve = ${curlConfigQuote(resolve)}\n`;
-	let path = writePrivateTemp(config, 'subscription-fetch');
-	if (!path) return '';
-	let result = readCommand(`/usr/bin/curl --config ${shellquote(path)} 2>/dev/null`);
-	unlink(path);
-	return result;
-}
-
 function newData() {
 	return { subscriptions: [], servers: [], selected_server: null, original_outbound: null, xray_options: null, xray_baseline: null };
 }
@@ -199,6 +177,30 @@ function setSetting(key, value) {
 	return c.commit('vasle');
 }
 
+function managedXrayRunning() {
+	let marker = readfile('/var/run/vasle/xray.ready');
+	if (marker == null)
+		return false;
+	let pid = null;
+	for (let line in split(marker, '\n'))
+		if (match(line, /^pid=[0-9]{1,10}$/))
+			pid = substr(line, 4);
+	if (pid == null)
+		return false;
+	if (!match(pid, /^[0-9]{1,10}$/) || +pid < 2)
+		return false;
+	if (system(`/bin/kill -0 ${pid} >/dev/null 2>&1`) != 0)
+		return false;
+	let commandLine = readfile(`/proc/${pid}/cmdline`) || '';
+	return index(commandLine, X_CONFIG) >= 0;
+}
+
+
+function armanAvailable() {
+	return system(`/usr/bin/test -x ${shellquote(ARMAN_BIN)}`) == 0;
+}
+
+
 function serviceRunning(name) {
 	if (name == 'vasle-xray')
 		return managedXrayRunning();
@@ -220,24 +222,6 @@ function transparentState() {
 	};
 }
 
-function managedXrayRunning() {
-	let marker = readfile('/var/run/vasle/xray.ready');
-	if (marker == null)
-		return false;
-	let pid = null;
-	for (let line in split(marker, '\n'))
-		if (match(line, /^pid=[0-9]{1,10}$/))
-			pid = substr(line, 4);
-	if (pid == null)
-		return false;
-	if (!match(pid, /^[0-9]{1,10}$/) || +pid < 2)
-		return false;
-	if (system(`/bin/kill -0 ${pid} >/dev/null 2>&1`) != 0)
-		return false;
-	let commandLine = readfile(`/proc/${pid}/cmdline`) || '';
-	return index(commandLine, X_CONFIG) >= 0;
-}
-
 function xrayConfig() {
 	let config = readJson(X_CONFIG, null);
 	if (!config || type(config.outbounds) != 'array')
@@ -251,41 +235,23 @@ function xrayConfig() {
 	return { config, index: matches[0] };
 }
 
-function defaultXrayOptions() {
-	return {
-		dns: { mode: 'current', servers: [], queryStrategy: 'current' },
-		routing: { domainStrategy: 'current', rules: [], ruleOverrides: [] }
-	};
-}
-
-function cloneJson(value) {
-	return json(sprintf('%J', value));
-}
-
-function subscriptionUrlParts(value) {
-	if (type(value) != 'string' || length(value) > 2048 ||
-	    !match(value, /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][^ ]*)?$/) ||
-	    match(value, /[\x01-\x1f]/) || index(value, sprintf('%c', 0)) >= 0)
+function parseIpv4(address) {
+	if (!match(address, /^[0-9.]+$/))
 		return null;
 
-	let authority = replace(substr(value, 8), /[/?#].*$/, '');
-	let parts = split(authority, ':');
-	if (length(parts) < 1 || length(parts) > 2 || !validSubscriptionHost(parts[0]))
-		return null;
-	if (length(parts) == 2 && length(parts[1]) > 1 && substr(parts[1], 0, 1) == '0')
+	let parts = split(address, '.');
+	if (length(parts) != 4)
 		return null;
 
-	let port = length(parts) == 2 ? +parts[1] : 443;
-	if (port < 1 || port > 65535)
-		return null;
+	let octets = [];
+	for (let part in parts) {
+		if (!match(part, /^[0-9]{1,3}$/) || (length(part) > 1 && substr(part, 0, 1) == '0') || +part > 255)
+			return null;
+		push(octets, +part);
+	}
 
-	return { host: parts[0], port };
+	return octets;
 }
-
-function validSubscriptionUrl(value) {
-	return subscriptionUrlParts(value) != null;
-}
-
 function validDnsHost(host) {
 	if (type(host) != 'string' || !length(host) || length(host) > 253)
 		return false;
@@ -307,7 +273,6 @@ function validDnsHost(host) {
 			return false;
 	return true;
 }
-
 function validSubscriptionHost(host) {
 	if (!validDnsHost(host))
 		return false;
@@ -322,23 +287,38 @@ function validSubscriptionHost(host) {
 	let labels = split(host, '.');
 	return match(labels[length(labels) - 1], /[A-Za-z]/);
 }
-
-function parseIpv4(address) {
-	if (!match(address, /^[0-9.]+$/))
+function subscriptionUrlParts(value) {
+	if (type(value) != 'string' || length(value) > 2048 ||
+	    !match(value, /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#][^ ]*)?$/) ||
+	    match(value, /[\x01-\x1f]/) || index(value, sprintf('%c', 0)) >= 0)
 		return null;
 
-	let parts = split(address, '.');
-	if (length(parts) != 4)
+	let authority = replace(substr(value, 8), /[/?#].*$/, '');
+	let parts = split(authority, ':');
+	if (length(parts) < 1 || length(parts) > 2 || !validSubscriptionHost(parts[0]))
+		return null;
+	if (length(parts) == 2 && length(parts[1]) > 1 && substr(parts[1], 0, 1) == '0')
 		return null;
 
-	let octets = [];
-	for (let part in parts) {
-		if (!match(part, /^[0-9]{1,3}$/) || (length(part) > 1 && substr(part, 0, 1) == '0') || +part > 255)
-			return null;
-		push(octets, +part);
-	}
+	let port = length(parts) == 2 ? +parts[1] : 443;
+	if (port < 1 || port > 65535)
+		return null;
 
-	return octets;
+	return { host: parts[0], port };
+}
+function validSubscriptionUrl(value) {
+	return subscriptionUrlParts(value) != null;
+}
+
+function defaultXrayOptions() {
+	return {
+		dns: { mode: 'current', servers: [], queryStrategy: 'current' },
+		routing: { domainStrategy: 'current', rules: [], ruleOverrides: [] }
+	};
+}
+
+function cloneJson(value) {
+	return json(sprintf('%J', value));
 }
 
 function parseIpv6Group(group) {
@@ -449,8 +429,10 @@ function resolveSubscriptionAddress(host) {
 	if (match(host, /^[0-9.]+$/))
 		return isPublicAddress(host) ? host : null;
 
-	/* Array form invokes nslookup directly; the host is not shell-interpreted. */
-	let proc = popen([ '/usr/bin/nslookup', '-timeout=3', '-retry=1', `${host}.` ]);
+	/* This OpenWrt Ucode runtime only supports the shell-command popen form.
+	 * The validated hostname is still passed as one quoted argument. */
+	let lookupHost = shellquote(`${host}.`);
+	let proc = popen(`/usr/bin/nslookup -timeout=3 -retry=1 ${lookupHost}`, 'r');
 	if (!proc)
 		return null;
 	let output = proc.read('all') || '';
@@ -464,10 +446,10 @@ function resolveSubscriptionAddress(host) {
 			foundName = true;
 			continue;
 		}
-		if (!foundName || !match(line, /^\s*Address(?:\s+[0-9]+)?:\s*/i))
+		if (!foundName || !match(line, /^\s*Address(\s+[0-9]+)?:\s*/i))
 			continue;
 
-		let address = replace(trim(line), /^Address(?:\s+[0-9]+)?:\s*/i, '');
+		let address = replace(trim(line), /^Address(\s+[0-9]+)?:\s*/i, '');
 		address = replace(address, /\s+.*$/, '');
 		if (!isPublicAddress(address))
 			return null;
@@ -481,6 +463,28 @@ function resolveSubscriptionAddress(host) {
 	}
 
 	return ipv4 || ipv6;
+}
+
+function fetchSubscription(url, timeout) {
+	let endpoint = subscriptionUrlParts(url);
+	if (!endpoint)
+		return '';
+
+	let address = resolveSubscriptionAddress(endpoint.host);
+	if (!address)
+		return '';
+
+	let resolveAddress = index(address, ':') >= 0 ? `[${address}]` : address;
+	let resolve = `${endpoint.host}:${endpoint.port}:${resolveAddress}`;
+	/* Pin this request to a validated DNS answer. Do not follow redirects: each
+	 * redirect would require a fresh address check and a new pinned request. */
+	let config = `url = ${curlConfigQuote(url)}\nproto = "=https"\nmax-time = ${timeout}\nmax-filesize = 4194304\nsilent\nshow-error\nfail\n`;
+	config += `resolve = ${curlConfigQuote(resolve)}\n`;
+	let path = writePrivateTemp(config, 'subscription-fetch');
+	if (!path) return '';
+	let result = readCommand(`/usr/bin/curl --config ${shellquote(path)} 2>/dev/null`);
+	unlink(path);
+	return result;
 }
 
 function validDohEndpoint(value) {
@@ -1128,7 +1132,7 @@ function applyCandidate(candidate, forceRestart) {
 	let networkState = transparentState();
 	if (networkState.partial)
 		return { error: 'Vasle firewall state is inconsistent; restore networking before changing Xray' };
-	if (current == null && access(X_CONFIG, 'r') == 0)
+	if (current == null && access(X_CONFIG, 'r'))
 		return { error: 'The existing Vasle Xray config is invalid or has no unique proxy outbound' };
 	if (current != null && sprintf('%J', current.config) == sprintf('%J', candidate))
 		return { result: true, changed: false, restarted: false };
@@ -1136,7 +1140,7 @@ function applyCandidate(candidate, forceRestart) {
 	let candidatePath = '/etc/vasle/xray-candidate.json';
 	if (!atomicWrite(candidatePath, serialized))
 		return { error: 'Could not write the candidate Xray config' };
-	let binary = access('/usr/bin/xray', 'x') == 0 ? '/usr/bin/xray' : (access('/usr/libexec/vasle/xray', 'x') == 0 ? '/usr/libexec/vasle/xray' : null);
+	let binary = access('/usr/bin/xray', 'x') ? '/usr/bin/xray' : (access('/usr/libexec/vasle/xray', 'x') ? '/usr/libexec/vasle/xray' : null);
 	if (binary == null) {
 		unlink(candidatePath);
 		return { error: 'Xray Core is not installed at a supported path' };
@@ -1439,10 +1443,6 @@ function redact(text) {
 	return join('\n', safeLines);
 }
 
-function armanAvailable() {
-	return system(`/usr/bin/test -x ${shellquote(ARMAN_BIN)}`) == 0;
-}
-
 function armanRequest(method, path, body) {
 	if (!armanAvailable())
 		return { error: 'Arman VPN core is not installed' };
@@ -1503,8 +1503,8 @@ function status() {
 	if (publicIP && !match(publicIP, /^[0-9a-fA-F:.]{3,45}$/)) publicIP = null;
 	return {
 		provider: cfg.provider,
-		autoconnect: cfg.autoconnect,
 		proxy_router: cfg.proxy_router,
+		autoconnect: cfg.autoconnect,
 		auto_update: cfg.auto_update,
 		refresh_hours: cfg.refresh_hours,
 		public_ip_enabled: cfg.public_ip,

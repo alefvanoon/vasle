@@ -120,13 +120,19 @@ validate_json_data() {
 	# protocol-specific fields intact; the legacy application remains the
 	# authority for their interpretation.
 	for collection in subscriptions servers; do
-		items=$(jsonfilter -i "$file" -t "@.$collection[*]" 2>/dev/null) || return 1
-		ids=$(jsonfilter -i "$file" -e "@.$collection[*].id" 2>/dev/null) || return 1
-		item_count=$(printf '%s\n' "$items" | awk 'NF { n++ } END { print n+0 }')
+		# jsonfilter exits nonzero when a valid array has no matches (the
+		# package's first-install empty arrays are a common case).
+		items=$(jsonfilter -i "$file" -t "@.$collection[*]" 2>/dev/null || true)
+		ids=$(jsonfilter -i "$file" -e "@.$collection[*].id" 2>/dev/null || true)
+		# OpenWrt jsonfilter escapes separators between wildcard matches as
+		# "\\ ". Unescape only these type-result separators before counting and
+		# validating the type tokens; never evaluate the result as shell code.
+		items=$(printf '%s\n' "$items" | sed 's/\\ / /g')
+		item_count=$(printf '%s\n' "$items" | awk '{ n += NF } END { print n+0 }')
 		id_count=$(printf '%s\n' "$ids" | awk 'NF { n++ } END { print n+0 }')
 		[ "$item_count" -eq "$id_count" ] || return 1
 		[ -z "$items" ] && continue
-		printf '%s\n' "$items" | awk '$0 != "object" { bad = 1 } END { exit bad }' || return 1
+		printf '%s\n' "$items" | awk '{ for (i = 1; i <= NF; i++) if ($i != "object") bad = 1 } END { exit bad }' || return 1
 		seen_ids=' '
 		while IFS= read -r item_id; do
 			[ -n "$item_id" ] || continue

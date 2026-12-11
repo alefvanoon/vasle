@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 
-const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle', 'utf8');
+const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle.uc', 'utf8');
 
 test('Xray activation requires a valid selected server and never falls back to a stale outbound', () => {
 	const start = source.indexOf("let data = loadData(), server = null;", source.indexOf('function setProvider'));

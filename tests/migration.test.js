@@ -53,15 +53,17 @@ function lookup(expr) {
   return [];
 }
 const values = lookup(expression);
+if (!values.length) process.exit(1);
 if (mode === '-t') {
-  for (const v of values) {
-    if (v === null) console.log('null');
-    else if (Array.isArray(v)) console.log('array');
-    else if (typeof v === 'object') console.log('object');
-    else if (typeof v === 'string') console.log('string');
-    else if (typeof v === 'boolean') console.log('boolean');
-    else if (typeof v === 'number') console.log('number');
-  }
+  const types = values.map(v => {
+    if (v === null) return 'null';
+    else if (Array.isArray(v)) return 'array';
+    else if (typeof v === 'object') return 'object';
+    else if (typeof v === 'string') return 'string';
+    else if (typeof v === 'boolean') return 'boolean';
+    else if (typeof v === 'number') return 'number';
+  }).filter(Boolean);
+  if (types.length) console.log(types.join(String.fromCharCode(92) + ' '));
 } else {
   for (const v of values) {
     if (v === null) console.log('null');
@@ -140,7 +142,10 @@ function run(fixture) {
 function fixtureData() {
 	return JSON.stringify({
 		subscriptions: [ { id: 'sub-1', name: 'Example subscription', url: 'https://example.invalid/sub', enabled: true, updated_at: 4 } ],
-		servers: [ { id: 'node-1', subscription_id: 'sub-1', name: 'Example VMess', protocol: 'vmess', userId: 'fixture-uuid', address: 'vpn.example.invalid', port: 443, network: 'ws', security: 'tls' } ],
+		servers: [
+			{ id: 'node-1', subscription_id: 'sub-1', name: 'Example VMess', protocol: 'vmess', userId: 'fixture-uuid', address: 'vpn.example.invalid', port: 443, network: 'ws', security: 'tls' },
+			{ id: 'node-2', subscription_id: 'sub-1', name: 'Example VLESS', protocol: 'vless', userId: 'fixture-uuid-2', address: 'vpn2.example.invalid', port: 8443, network: 'tcp', security: 'tls' }
+		],
 		selected_server: 'node-1',
 		xray_options: { dns: { mode: 'doh', servers: [ 'https://dns.example.invalid/dns-query' ] }, routing: { rules: [ { domain: [ 'domain:example.ir' ], outboundTag: 'direct' } ] } }
 	});
@@ -173,6 +178,17 @@ test('completed migration is idempotent and does not overwrite later Vasle data'
 	assert.equal(second.status, 0, second.stderr);
 	assert.equal(fs.readFileSync(f.dataPath, 'utf8'), laterData);
 	assert.match(second.stdout, /already completed/);
+});
+
+test('imports legacy profiles over the package-provided empty data file', t => {
+	const oldData = fixtureData();
+	const packageDefaults = { subscriptions: [], servers: [], selected_server: null, xray_options: null };
+	const f = makeFixture(t, { data: oldData, existingData: packageDefaults });
+	const result = run(f);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(fs.readFileSync(f.dataPath, 'utf8'), oldData);
+	assert.equal(fs.readFileSync(path.join(f.root, 'etc/vasle/migration/v1/vpn_manager.data.json'), 'utf8'), oldData);
+	assert.match(fs.readFileSync(path.join(f.root, 'etc/vasle/migration/v1/state'), 'utf8'), /data=imported/);
 });
 
 test('rejects malformed or structurally invalid legacy JSON before copying it', t => {

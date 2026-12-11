@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle', 'utf8');
+const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle.uc', 'utf8');
 
 test('rpc temporary files use exclusive creation with restrictive permissions', () => {
 	assert.match(source, /open\(path, 'wx', 384\)/);

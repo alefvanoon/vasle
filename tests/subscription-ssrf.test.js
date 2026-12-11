@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 
-const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle', 'utf8');
+const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle.uc', 'utf8');
 const functionBody = (name) => {
 	const match = source.match(new RegExp(`function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?\\n\\}`));
 	assert.ok(match, `backend function ${name} must exist`);
@@ -101,7 +101,9 @@ test('subscription fetch pins an approved address and does not follow redirects'
 
 	assert.match(urlParts, /https:\\\/\\\//);
 	assert.match(urlParts, /port > 65535/);
-	assert.match(hostResolver, /popen\(\[ '\/usr\/bin\/nslookup', '-timeout=3', '-retry=1', `\$\{host\}\.` \]\)/);
+	assert.match(hostResolver, /let lookupHost = shellquote\(`\$\{host\}\.`\);/);
+	assert.match(hostResolver, /popen\(`\/usr\/bin\/nslookup -timeout=3 -retry=1 \$\{lookupHost\}`, 'r'\)/);
+	assert.doesNotMatch(hostResolver, /popen\(\[/);
 	assert.match(hostResolver, /if \(!isPublicAddress\(address\)\)\s*return null/);
 	assert.match(hostResolver, /let exitCode = proc\.close\(\);\s*if \(exitCode == null \|\| exitCode != 0\)\s*return null/);
 	assert.match(fetch, /resolveSubscriptionAddress\(endpoint\.host\)/);

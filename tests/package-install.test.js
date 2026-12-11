@@ -14,6 +14,7 @@ test('standard LuCI package uses the Vasle name and installs every listed runtim
 	assert.match(recipe, /\/etc\/config\/vasle/);
 	assert.match(recipe, /\/etc\/vasle\/data\.json/);
 	assert.match(recipe, /luci\.vasle/);
+	assert.match(recipe, /luci\.vasle\.uc/);
 	assert.match(recipe, /\/usr\/bin\/vasle/);
 	assert.match(recipe, /\/usr\/libexec\/vasle\/migrate/);
 	assert.match(recipe, /\/usr\/libexec\/vasle\/network/);
@@ -30,12 +31,18 @@ test('standard LuCI package uses the Vasle name and installs every listed runtim
 	}
 });
 
+test('rpcd Ucode plugin avoids unsupported non-capturing regex groups', () => {
+	const plugin = fs.readFileSync(path.join(repo, 'root/usr/share/rpcd/ucode/luci.vasle.uc'), 'utf8');
+	assert.doesNotMatch(plugin, /\(\?:/);
+});
+
 test('package hooks preserve user data, migrate without enabling traffic interception, and stop before removal', () => {
 	assert.match(recipe, /if \/usr\/libexec\/vasle\/migrate; then/);
 	assert.match(recipe, /MIGRATION_STATUS=\/etc\/vasle\/migration-status/);
 	assert.match(recipe, /rm -f "\$\$MIGRATION_STATUS"[\s\S]*?if \/usr\/libexec\/vasle\/migrate; then/);
 	assert.match(recipe, /printf '%s\\n' failed/);
 	assert.match(recipe, /Package\/luci-app-vasle\/preinst/);
+	assert.match(recipe, /case "\$\$\{1:-\}" in[\s\S]*?upgrade\) exit 0[\s\S]*?remove\|deinstall/);
 	assert.match(recipe, /if \[ -L \/etc\/vasle \]/);
 	assert.match(recipe, /\[ -f \/etc\/vasle\/data\.json \] && \[ ! -L \/etc\/vasle\/data\.json \]/);
 	assert.doesNotMatch(recipe, /\/etc\/init\.d\/vasle(?:-xray)? enable/);

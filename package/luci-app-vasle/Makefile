@@ -1,7 +1,9 @@
 # Read the single project version source while building from an OpenWrt SDK/feed.
 VASLE_PACKAGE_DIR := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
 VASLE_SOURCE_ROOT := $(realpath $(VASLE_PACKAGE_DIR)/../..)
-PKG_VERSION := $(strip $(shell cat $(VASLE_SOURCE_ROOT)/VERSION 2>/dev/null | tr -d '\r\n'))
+# APK reserves '-' to separate the package revision. Normalize SemVer prerelease
+# identifiers (for example 1.0.0-rc.1) to OpenWrt/APK's sortable form (1.0.0_rc1).
+PKG_VERSION := $(strip $(shell cat $(VASLE_SOURCE_ROOT)/VERSION 2>/dev/null | tr -d '\r\n' | sed -E 's/-([[:alpha:]]+)\.([0-9]+)/_\1\2/g'))
 ifeq ($(PKG_VERSION),)
 $(error Missing $(VASLE_SOURCE_ROOT)/VERSION)
 endif
@@ -23,7 +25,7 @@ define Package/luci-app-vasle
 	SUBMENU:=3. Applications
 	TITLE:=Vasle Xray VPN Manager
 	USERID:=:vasle-xray
-	DEPENDS:=+luci-base +rpcd-mod-luci +firewall4 +nftables +ip-full +jsonfilter +curl +xray-core +kmod-nft-tproxy +kmod-nft-fib
+	DEPENDS:=+luci-base +rpcd-mod-luci +firewall4 +nftables +ip-full +jsonfilter +curl +coreutils-stat +xray-core +kmod-nft-tproxy +kmod-nft-fib
 endef
 
 define Package/luci-app-vasle/description
@@ -40,6 +42,11 @@ endef
 define Package/luci-app-vasle/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+case "$${1:-}" in
+	upgrade) exit 0 ;;
+	remove|deinstall) ;;
+	*) echo 'Vasle: refusing package removal because the package manager action is unknown.' >&2; exit 1 ;;
+esac
 /etc/init.d/vasle stop >/dev/null 2>&1 || { echo 'Vasle: could not safely remove owned network state; package removal was stopped.' >&2; exit 1; }
 /etc/init.d/vasle-xray stop >/dev/null 2>&1 || { echo 'Vasle: could not safely stop managed Xray; package removal was stopped.' >&2; exit 1; }
 exit 0
@@ -100,6 +107,10 @@ if [ -x /usr/libexec/vasle/migrate ]; then
 	fi
 fi
 /usr/libexec/vasle/reconcile-cron >/dev/null 2>&1 || logger -t vasle 'could not reconcile the subscription refresh job'
+if [ "$(uci -q get vasle.main.enabled 2>/dev/null || echo 0)" != 1 ]; then
+	/etc/init.d/vasle disable >/dev/null 2>&1 || logger -t vasle 'could not disable Vasle autostart while interception is disabled'
+	/etc/init.d/vasle-xray disable >/dev/null 2>&1 || logger -t vasle 'could not disable Xray autostart while Vasle is disabled'
+fi
 rm -f /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache
 /etc/init.d/rpcd reload >/dev/null 2>&1 || true
@@ -181,7 +192,7 @@ define Package/luci-app-vasle/install
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/xray-run $(1)/usr/libexec/vasle/xray-run
 
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode $(1)/usr/share/rpcd/acl.d $(1)/usr/share/luci/menu.d
-	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/rpcd/ucode/luci.vasle $(1)/usr/share/rpcd/ucode/luci.vasle
+	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/rpcd/ucode/luci.vasle.uc $(1)/usr/share/rpcd/ucode/luci.vasle.uc
 	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/rpcd/acl.d/luci-app-vasle.json $(1)/usr/share/rpcd/acl.d/luci-app-vasle.json
 	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/luci/menu.d/luci-app-vasle.json $(1)/usr/share/luci/menu.d/luci-app-vasle.json
 
