@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const test = require('node:test');
 
-const source = fs.readFileSync('htdocs/luci-static/resources/view/vpn-manager.js', 'utf8');
+const source = fs.readFileSync('htdocs/luci-static/resources/view/vasle.js', 'utf8');
 const calls = [];
 const vlessLink = 'vless://11111111-2222-4333-8444-555555555555@example.com:443?type=tcp#Smoke';
 let saveResponse = { result: true };
@@ -95,6 +95,20 @@ test('subscription name and URL survive a status redraw', () => {
 	panel = instance.renderSubscriptions();
 	assert.equal(find(panel, node => node.tag == 'input' && node.placeholder == 'Subscription name').value, 'My Provider');
 	assert.equal(find(panel, node => node.tag == 'input' && node.placeholder.startsWith('HTTPS subscription URL')).value, 'https://sub.example/feed');
+});
+
+test('overview warns when firewall and routing health cannot be verified', () => {
+	const instance = newView();
+	instance.status = {
+		provider: 'xray',
+		xray: { running: true },
+		transparent_proxy: { running: false, state: 'unhealthy' },
+		selected: {}, traffic: {}
+	};
+	const panel = instance.renderOverview();
+	const warning = find(panel, node => node.tag == 'p' && node.children[0] ==
+		'Vasle cannot verify its firewall and routing state. Disconnect or restart was refused when cleanup could not be confirmed; check Logs & Diagnostics before changing providers.');
+	assert.ok(warning);
 });
 
 test('new subscription sends and reuses a valid ID through refresh', async () => {

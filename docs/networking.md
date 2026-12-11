@@ -1,0 +1,19 @@
+# Networking and DNS status
+
+## Current helper behavior
+
+The provider lifecycle calls a Vasle-owned helper that manages only the dedicated `inet vasle` nftables table and the policy rules/routes it records under `/var/run/vasle`. It limits interception to one configured/detected LAN interface, TCP and UDP traffic, and the configured TProxy port. It returns local and special/private address ranges directly and leaves TCP/UDP port 53 outside interception. It validates the Xray readiness marker and config before applying rules; it does not flush firewall4 or unrelated nftables state. A private lock serializes the helper's network mutations.
+
+This is not a complete DNS solution. LAN DNS requests bypass Xray, so DNS leak protection is not provided. Router-originated traffic is not intercepted. IPv6 behavior depends on installed kernel support and has not been verified. LAN requests to a VPN endpoint are not explicitly excluded. Firewall reload, interface restart, multi-LAN, management access, and fail-open/fail-closed behavior have not been verified on OpenWrt. Do not treat host mocks as proof that TProxy works on a given kernel.
+
+At boot, the Xray runner now retries the Vasle network helper after publishing its validated readiness marker. The helper is also attempted by the ordered init service; this removes the known asynchronous procd startup race in host logic, but a real reboot test is still required.
+
+Before each route or policy-rule mutation, the helper durably records a `pending=` operation in its private ownership file. Cleanup and the next start reconcile only the exact pending Vasle artifact. Host mocks cover failures immediately after route/rule commands. Power loss, filesystem durability, and kernel behavior still need isolated OpenWrt verification.
+
+`network status` is read-only and reports `active`, `inactive`, `transitioning`, or `unhealthy`. `active` requires the owned nft table, valid state, expected IPv4/IPv6 routes and rules, selected server, and ready Xray process/config digest to agree. Cleanup code must verify `inactive` before stopping managed Xray. The Xray init wrapper uses OpenWrt's procd helpers directly so it can skip `procd_kill` when `stop_service` cannot remove and verify Vasle-owned routing; host tests cover this branch, but the init behavior still needs an OpenWrt target test.
+
+## Ownership and safety rules
+
+A release must install and remove only Vasle-owned firewall tables/chains, marks, routing rules/tables, service hooks, and DNS changes. It must preserve unrelated firewall and dnsmasq settings. It must detect conflicts without silently disabling another proxy or VPN. On disable/uninstall it must remove its own interception and restore only values that are still the values Vasle wrote.
+
+The helper does not edit dnsmasq. Router-originated Xray connections are not captured because the helper installs no output-chain interception; LAN requests to the VPN endpoint itself may still enter TProxy. No DNS leak-prevention guarantee is made. Stop sets the managed `enabled` flag off before cleanup so new triggers do not reactivate interception. If cleanup fails, the Xray init stop refuses to remove the procd service instance, and the runner retains Xray until cleanup succeeds. This has only been verified with host mocks; exact target procd behavior and hardware recovery remain release blockers.

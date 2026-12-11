@@ -1,6 +1,0 @@
-config vpn_manager 'main'
-	option provider 'direct'
-	option autoconnect '0'
-	option refresh_hours '6'
-	option auto_update '0'
-	option public_ip '0'

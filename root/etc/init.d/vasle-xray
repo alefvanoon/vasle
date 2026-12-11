@@ -1,0 +1,116 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+EXTRA_COMMANDS="running status"
+
+# rc.common's generated procd stop() calls procd_kill even when stop_service
+# fails. Source the native procd helpers directly so this service can refuse
+# to kill Xray until Vasle has verified that interception is gone.
+. /lib/functions/procd.sh
+
+service_triggers() {
+	:
+}
+
+XRAY_RUNNER=/usr/libexec/vasle/xray-run
+READY_FILE=/var/run/vasle/xray.ready
+
+start_service() {
+	enabled=$(/sbin/uci -q get vasle.main.enabled 2>/dev/null)
+	if [ "$enabled" != 1 ]; then
+		if ! /usr/libexec/vasle/network stop >/dev/null 2>&1; then
+			logger -t vasle-xray "Vasle is disabled, but owned network rules could not be removed"
+			return 1
+		fi
+		rm -f "$READY_FILE"
+		logger -t vasle-xray "Vasle is disabled; Xray was not started"
+		return 0
+	fi
+
+	if [ ! -x "$XRAY_RUNNER" ]; then
+		logger -t vasle-xray "Xray runner is missing or not executable"
+		return 1
+	fi
+
+	if ! "$XRAY_RUNNER" --check; then
+		logger -t vasle-xray "Xray preflight failed; process was not started"
+		return 1
+	fi
+
+	procd_open_instance
+	procd_set_param command "$XRAY_RUNNER"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+stop_service() {
+	if ! /sbin/uci -q set vasle.main.enabled=0 || ! /sbin/uci commit vasle; then
+		logger -t vasle-xray "could not disable Vasle before stopping Xray"
+		return 1
+	fi
+	if ! /usr/libexec/vasle/network stop >/dev/null 2>&1; then
+		logger -t vasle-xray "could not remove owned network rules while stopping Xray"
+		return 1
+	fi
+}
+
+start() {
+	procd_open_service "$(basename "${basescript:-$initscript}")" "$initscript"
+	if ! start_service "$@"; then
+		return 1
+	fi
+	procd_close_service set
+	if eval "type service_started" 2>/dev/null >/dev/null; then
+		service_started
+	fi
+}
+
+stop() {
+	procd_lock
+	if ! stop_service "$@"; then
+		return 1
+	fi
+	if service_running "$1"; then
+		if ! procd_kill "$(basename "${basescript:-$initscript}")" "$1"; then
+			logger -t vasle-xray "owned network rules are off, but procd could not stop Xray"
+			return 1
+		fi
+	else
+		rm -f "$READY_FILE"
+	fi
+	if eval "type service_stopped" 2>/dev/null >/dev/null; then
+		service_stopped
+	fi
+}
+
+restart() {
+	was_enabled=$(/sbin/uci -q get vasle.main.enabled 2>/dev/null)
+	trap '' TERM
+	if ! stop "$@"; then
+		trap - TERM
+		return 1
+	fi
+	trap - TERM
+	if [ "$was_enabled" = 1 ]; then
+		/sbin/uci -q set vasle.main.enabled=1 && /sbin/uci commit vasle || {
+			logger -t vasle-xray "Xray stopped safely, but the service could not be re-enabled for restart"
+			return 1
+		}
+	fi
+	start "$@"
+}
+
+reload() {
+	restart "$@"
+}
+
+running() {
+	service_running "$@"
+}
+
+status() {
+	_procd_status "$(basename "${basescript:-$initscript}")" "$1"
+}

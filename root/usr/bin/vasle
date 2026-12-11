@@ -1,0 +1,184 @@
+#!/bin/sh
+# Thin CLI facade over the authenticated local luci.vasle ubus object.
+set -eu
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+usage() {
+	cat <<'HELP'
+Vasle — OpenWrt VPN manager
+
+Usage: vasle COMMAND
+
+Commands:
+  status             Show current provider and service status
+  doctor             Run available local service and DNS diagnostics
+  start|stop|restart Control the currently configured provider
+  enable|disable     Enable or disable connect-on-boot
+  version            Show the installed Vasle package version
+  backup             Create a protected configuration backup
+  check-update       Check Vasle update availability (not available in this prerelease)
+  update             Update Vasle (not available in this prerelease)
+  update xray        Update Xray Core (not available in this prerelease)
+  rollback           Restore a previous Vasle version (not available in this prerelease)
+  rollback xray      Restore a previous Xray version (not available in this prerelease)
+  restore FILE       Restore a validated backup (not available in this prerelease)
+  repair             Repair a Vasle installation (not available in this prerelease)
+  uninstall [--purge] [--yes] Stop and uninstall Vasle; --purge also deletes Vasle data
+  help               Show this help
+
+Long-running installation and update operations are not available in this prerelease.
+HELP
+}
+
+fail() {
+	printf 'vasle: ERROR: %s\n' "$*" >&2
+	exit 1
+}
+
+ubus_call() {
+	method=$1
+	args=$2
+	command -v ubus >/dev/null 2>&1 || fail 'ubus is unavailable'
+	response=$(ubus call luci.vasle "$method" "$args" 2>&1) || fail "$response"
+	if command -v jsonfilter >/dev/null 2>&1; then
+		method_error=$(printf '%s\n' "$response" | jsonfilter -e '@.error' 2>/dev/null || true)
+		[ -z "$method_error" ] || fail "$method_error"
+	fi
+	printf '%s\n' "$response"
+}
+
+backup() {
+	[ -f /etc/config/vasle ] || fail 'Vasle configuration is missing'
+	[ -d /etc/vasle ] || fail 'Vasle data directory is missing'
+	backup_dir=/root/vasle-backups
+	[ ! -L /etc/vasle ] || fail 'Vasle data directory must not be a symbolic link'
+	if [ -L "$backup_dir" ]; then fail 'backup directory must not be a symbolic link'; fi
+	mkdir -p "$backup_dir" || fail 'could not create backup directory'
+	chown 0:0 "$backup_dir" 2>/dev/null || true
+	chmod 700 "$backup_dir" || fail 'could not protect backup directory'
+	stamp=$(date +%Y%m%d-%H%M%S) || fail 'could not read current time'
+	case "$stamp" in *[!0-9-]*|'') fail 'invalid backup timestamp' ;; esac
+	archive=$backup_dir/vasle-$stamp.tar.gz
+	[ ! -e "$archive" ] && [ ! -L "$archive" ] || fail 'backup file already exists'
+	tmp=$(mktemp "$backup_dir/.vasle-backup.XXXXXX") || fail 'could not create private backup staging file'
+	trap 'rm -f "$tmp"' EXIT HUP INT TERM
+	if ! tar -czf "$tmp" -C / etc/config/vasle etc/vasle; then
+		rm -f "$tmp"
+		fail 'backup archive creation failed'
+	fi
+	chmod 600 "$tmp" || fail 'could not protect backup archive'
+	mv -f "$tmp" "$archive" || fail 'could not save backup archive'
+	trap - EXIT HUP INT TERM
+	printf '%s\n' "$archive"
+}
+
+uninstall() {
+	purge=0
+	assume_yes=0
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+			--purge) purge=1 ;;
+			--yes|-y) assume_yes=1 ;;
+			*) fail "usage: vasle uninstall [--purge] [--yes]" ;;
+		esac
+		shift
+	done
+	if [ "$purge" = 1 ] && [ "$assume_yes" != 1 ]; then
+		[ -r /dev/tty ] || fail 'purge requires an interactive terminal or --yes'
+		printf 'Purge all Vasle settings, profiles, migration backups, and Vasle backups? Type Vasle to continue: ' >/dev/tty
+		IFS= read -r confirmation </dev/tty || fail 'could not read confirmation'
+		[ "$confirmation" = Vasle ] || fail 'purge cancelled'
+	fi
+	if [ -x /etc/init.d/vasle ]; then /etc/init.d/vasle stop || fail 'could not safely remove Vasle network rules'; fi
+	if [ -x /etc/init.d/vasle-xray ]; then /etc/init.d/vasle-xray stop || fail 'could not stop managed Xray'; fi
+	if command -v apk >/dev/null 2>&1; then
+		apk del luci-app-vasle || fail 'package manager could not remove Vasle'
+	elif command -v opkg >/dev/null 2>&1; then
+		opkg remove luci-app-vasle || fail 'package manager could not remove Vasle'
+	else
+		fail 'no supported package manager found; stopped Vasle services but did not remove files'
+	fi
+	if [ "$purge" = 1 ]; then
+		[ ! -L /etc/vasle ] || fail 'refusing to purge a symlink at /etc/vasle'
+		[ ! -L /root/vasle-backups ] || fail 'refusing to purge a symlink at /root/vasle-backups'
+		[ ! -L /etc/config/vasle ] || fail 'refusing to purge a symlink at /etc/config/vasle'
+		rm -f /etc/config/vasle
+		rm -rf /etc/vasle /root/vasle-backups
+	fi
+	printf 'Vasle removed%s. Shared Xray dependencies were left to the package manager.\n' "$([ "$purge" = 1 ] && printf ' and data purged' || true)"
+}
+
+[ "$#" -gt 0 ] || { usage; exit 2; }
+command_name=$1
+shift
+case "$command_name" in
+	help|-h|--help)
+		[ "$#" -eq 0 ] || fail 'help does not accept arguments'
+		usage
+		;;
+	status)
+		[ "$#" -eq 0 ] || fail 'status does not accept arguments'
+		ubus_call status '{}'
+		;;
+	doctor)
+		[ "$#" -eq 0 ] || fail 'doctor does not accept arguments'
+		ubus_call diagnostics '{}'
+		;;
+	start|stop|restart)
+		[ "$#" -eq 0 ] || fail "$command_name does not accept arguments"
+		ubus_call serviceAction "{\"action\":\"$command_name\"}"
+		;;
+	enable)
+		[ "$#" -eq 0 ] || fail 'enable does not accept arguments'
+		ubus_call setAutostart '{"enabled":true}'
+		;;
+	disable)
+		[ "$#" -eq 0 ] || fail 'disable does not accept arguments'
+		ubus_call serviceAction '{"action":"stop"}' >/dev/null
+		ubus_call setAutostart '{"enabled":false}'
+		;;
+	version)
+		[ "$#" -eq 0 ] || fail 'version does not accept arguments'
+		[ -r /usr/share/vasle/VERSION ] || fail 'installed version metadata is missing'
+		IFS= read -r installed_version </usr/share/vasle/VERSION || true
+		[ -n "$installed_version" ] || fail 'installed version metadata is empty'
+		printf 'Vasle %s\n' "$installed_version"
+		;;
+	backup)
+		[ "$#" -eq 0 ] || fail 'backup does not accept arguments'
+		backup
+		;;
+	check-update)
+		[ "$#" -eq 0 ] || fail 'check-update does not accept arguments'
+		fail 'software update checks are not implemented in this prerelease'
+		;;
+	update)
+		if [ "$#" -eq 1 ] && [ "$1" = xray ]; then
+			fail 'Xray updates are not implemented in this prerelease'
+		fi
+		[ "$#" -eq 0 ] || fail 'usage: vasle update [xray]'
+		fail 'Vasle updates are not implemented in this prerelease'
+		;;
+	rollback)
+		if [ "$#" -eq 1 ] && [ "$1" = xray ]; then
+			fail 'Xray rollback is not implemented in this prerelease'
+		fi
+		[ "$#" -eq 0 ] || fail 'usage: vasle rollback [xray]'
+		fail 'Vasle rollback is not implemented in this prerelease'
+		;;
+	uninstall)
+		uninstall "$@"
+		;;
+	restore|repair)
+		case "$command_name" in
+		restore) [ "$#" -eq 1 ] || fail 'usage: vasle restore FILE' ;;
+		repair) [ "$#" -eq 0 ] || fail 'repair does not accept arguments' ;;
+		esac
+		fail "$command_name is not implemented in this prerelease"
+		;;
+	*)
+		fail "unknown command '$command_name' (use 'vasle help')"
+		;;
+esac

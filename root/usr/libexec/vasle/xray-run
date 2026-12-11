@@ -1,0 +1,289 @@
+#!/bin/sh
+# Supervise one Vasle-owned Xray process. Output from Xray is suppressed because
+# configuration and protocol errors can include credentials or server details.
+
+set -eu
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+LC_ALL=C
+export LC_ALL
+
+CONFIG_FILE=/etc/vasle/xray.json
+DATA_FILE=/etc/vasle/data.json
+UCI_FILE=/etc/config/vasle
+RUN_DIR=/var/run/vasle
+READY_FILE=$RUN_DIR/xray.ready
+XRAY_PID=
+READY_TMP=
+XRAY_BIN=
+SELECTED_SERVER=
+CONFIG_SHA256=
+CHECK_ONLY=0
+
+log() {
+	if command -v logger >/dev/null 2>&1; then
+		logger -t vasle-xray "$1" 2>/dev/null || true
+	else
+		printf '%s\n' "vasle-xray: $1" >&2
+	fi
+}
+
+stop_network() {
+	if [ -x /usr/libexec/vasle/network ] && ! /usr/libexec/vasle/network stop >/dev/null 2>&1; then
+		log "ERROR: could not remove Vasle traffic interception after Xray stopped"
+		return 1
+	fi
+	return 0
+}
+
+fail() {
+	# `--check` is a preflight validation path used by package/config tooling.
+	# A failed check must never modify live networking or readiness state.
+	if [ "$CHECK_ONLY" -ne 1 ]; then
+		stop_child || true
+		if stop_network; then
+			clear_ready || true
+		else
+			log "ERROR: readiness marker retained so networking cleanup can be retried"
+		fi
+	fi
+	log "ERROR: $1"
+	exit 1
+}
+
+clear_ready() {
+	[ -n "$READY_TMP" ] && rm -f "$READY_TMP"
+	rm -f "$READY_FILE"
+}
+
+stop_child() {
+	[ -n "$XRAY_PID" ] || return 0
+	case "$XRAY_PID" in *[!0-9]*|'') return 0 ;; esac
+	if process_matches; then
+		kill -TERM "$XRAY_PID" 2>/dev/null || true
+		count=0
+		while process_matches && [ "$count" -lt 3 ]; do
+			sleep 1
+			count=$((count + 1))
+		done
+		if process_matches; then
+			kill -KILL "$XRAY_PID" 2>/dev/null || true
+		fi
+	fi
+	wait "$XRAY_PID" 2>/dev/null || true
+	XRAY_PID=
+}
+
+on_signal() {
+	signal=$1
+	trap '' HUP INT TERM
+	while ! stop_network; do
+		log "ERROR: keeping Xray alive until Vasle traffic interception cleanup succeeds"
+		sleep 2
+	done
+	clear_ready
+	if [ -n "$XRAY_PID" ] && process_matches; then
+		kill -"$signal" "$XRAY_PID" 2>/dev/null || true
+		stop_child
+	fi
+	log "Xray runner stopped"
+	exit 0
+}
+
+find_xray() {
+	for candidate in /usr/bin/xray /usr/libexec/vasle/xray; do
+		if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+			XRAY_BIN=$candidate
+			return 0
+		fi
+	done
+	fail "Xray binary not found at supported paths"
+}
+
+sha256_file() {
+	digest_output=$(sha256sum "$1" 2>/dev/null) || return 1
+	digest_value=${digest_output%% *}
+	case "$digest_value" in *[!0-9a-fA-F]*|'') return 1 ;; esac
+	[ "${#digest_value}" -eq 64 ] || return 1
+	printf '%s' "$digest_value" | tr 'A-F' 'a-f'
+}
+
+require_root_owned() {
+	owner_uid=$(stat -c '%u' "$1" 2>/dev/null) || fail "could not verify managed file ownership"
+	[ "$owner_uid" = 0 ] || fail "managed Vasle files must be owned by root"
+}
+
+preflight() {
+	uci_enabled=
+	selected=
+	server_ids=
+
+	command -v uci >/dev/null 2>&1 || fail "uci is unavailable"
+	command -v jsonfilter >/dev/null 2>&1 || fail "jsonfilter is unavailable"
+	command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is unavailable"
+	command -v stat >/dev/null 2>&1 || fail "stat is unavailable"
+	[ -f "$UCI_FILE" ] && [ ! -L "$UCI_FILE" ] || fail "Vasle UCI configuration is missing or unsafe"
+	require_root_owned "$UCI_FILE"
+	uci_enabled=$(uci -q get vasle.main.enabled 2>/dev/null || true)
+	[ "$uci_enabled" = 1 ] || fail "Vasle is disabled"
+
+	[ -d /etc/vasle ] && [ ! -L /etc/vasle ] || fail "Vasle data directory is missing or unsafe"
+	require_root_owned /etc/vasle
+	chmod 700 /etc/vasle 2>/dev/null || fail "could not restrict Vasle data directory"
+	[ -f "$DATA_FILE" ] && [ ! -L "$DATA_FILE" ] || fail "Vasle server data is missing or unsafe"
+	[ -f "$CONFIG_FILE" ] && [ ! -L "$CONFIG_FILE" ] || fail "managed Xray configuration is missing or unsafe"
+	require_root_owned "$DATA_FILE"
+	require_root_owned "$CONFIG_FILE"
+	chmod 600 "$DATA_FILE" "$CONFIG_FILE" 2>/dev/null || fail "could not restrict permissions on managed Xray files"
+
+	selected=$(jsonfilter -i "$DATA_FILE" -e '@.selected_server' 2>/dev/null) || fail "could not read selected server state"
+	case "$selected" in
+		''|null|*[!A-Za-z0-9_-]*) fail "selected server ID is invalid" ;;
+	esac
+	[ "${#selected}" -le 100 ] || fail "selected server ID is invalid"
+	case "$selected" in [!A-Za-z0-9]*) fail "selected server ID is invalid" ;; esac
+	server_ids=$(jsonfilter -i "$DATA_FILE" -e '@.servers[*].id' 2>/dev/null) || fail "could not read server list"
+	printf '%s\n' "$server_ids" | grep -Fqx -- "$selected" || fail "selected server is not present in the server list"
+
+	find_xray
+	"$XRAY_BIN" run -test -c "$CONFIG_FILE" >/dev/null 2>&1 || fail "Xray configuration validation failed; details suppressed"
+	CONFIG_SHA256=$(sha256_file "$CONFIG_FILE") || fail "could not calculate Xray configuration digest"
+	SELECTED_SERVER=$selected
+}
+
+process_matches() {
+	xray_cmdline=
+	case "$XRAY_PID" in ''|*[!0-9]*) return 1 ;; esac
+	kill -0 "$XRAY_PID" 2>/dev/null || return 1
+	[ -r "/proc/$XRAY_PID/cmdline" ] || return 1
+	xray_cmdline=$(tr '\000' '\n' < "/proc/$XRAY_PID/cmdline" 2>/dev/null) || return 1
+	printf '%s\n' "$xray_cmdline" | grep -Fqx -- "$XRAY_BIN" || return 1
+	printf '%s\n' "$xray_cmdline" | grep -Fqx -- "$CONFIG_FILE" || return 1
+}
+
+process_running() {
+	case "$XRAY_PID" in ''|*[!0-9]*) return 1 ;; esac
+	kill -0 "$XRAY_PID" 2>/dev/null || return 1
+	[ -r "/proc/$XRAY_PID/stat" ] || return 1
+	process_state=$(awk '{ print $3 }' "/proc/$XRAY_PID/stat" 2>/dev/null) || return 1
+	[ "$process_state" != Z ]
+}
+
+write_ready() {
+	[ ! -L "$RUN_DIR" ] || fail "Vasle runtime directory is unsafe"
+	mkdir -p "$RUN_DIR" || fail "could not create Vasle runtime directory"
+	chown 0:0 "$RUN_DIR" || fail "could not set Vasle runtime directory ownership"
+	chmod 700 "$RUN_DIR" || fail "could not restrict Vasle runtime directory"
+	READY_TMP=$(mktemp "$RUN_DIR/.xray.ready.XXXXXX") || fail "could not create Xray readiness marker"
+	printf 'selected_server=%s\nconfig_sha256=%s\npid=%s\n' \
+		"$SELECTED_SERVER" "$CONFIG_SHA256" "$XRAY_PID" > "$READY_TMP" || fail "could not write Xray readiness marker"
+	chmod 600 "$READY_TMP" || fail "could not restrict Xray readiness marker"
+	mv -f "$READY_TMP" "$READY_FILE" || fail "could not publish Xray readiness marker"
+	READY_TMP=
+}
+
+start_network_when_ready() {
+	[ "$(uci -q get vasle.main.enabled 2>/dev/null || true)" = 1 ] || return 0
+	attempt=0
+	while [ "$attempt" -lt 5 ]; do
+		if /usr/libexec/vasle/network start; then
+			log "Vasle traffic interception is active"
+			return 0
+		fi
+		attempt=$((attempt + 1))
+		[ "$attempt" -lt 5 ] && sleep 1
+	done
+	log "WARNING: Xray is ready, but traffic interception did not activate; retry after resolving the network error"
+	return 1
+}
+
+case "${1:-}" in
+	--check)
+		CHECK_ONLY=1
+		[ "$#" -eq 1 ] || fail "unexpected Xray runner arguments"
+		preflight
+		exit 0
+		;;
+	'') ;;
+	*) fail "usage: xray-run [--check]" ;;
+esac
+
+if [ -L "$RUN_DIR" ]; then
+	fail "Vasle runtime directory is unsafe"
+fi
+mkdir -p "$RUN_DIR" || fail "could not create Vasle runtime directory"
+chown 0:0 "$RUN_DIR" || fail "could not set Vasle runtime directory ownership"
+chmod 700 "$RUN_DIR" || fail "could not restrict Vasle runtime directory"
+if [ -e "$READY_FILE" ] || [ -L "$READY_FILE" ]; then
+	stop_network || fail "could not clean up stale Vasle traffic interception"
+fi
+clear_ready
+preflight
+
+trap 'on_signal TERM' TERM
+trap 'on_signal INT' INT
+trap 'on_signal HUP' HUP
+
+"$XRAY_BIN" run -c "$CONFIG_FILE" >/dev/null 2>&1 &
+XRAY_PID=$!
+
+attempt=0
+while [ "$attempt" -lt 5 ]; do
+	if process_matches; then
+		current_hash=$(sha256_file "$CONFIG_FILE") || fail "could not verify Xray configuration digest"
+		[ "$current_hash" = "$CONFIG_SHA256" ] || fail "Xray configuration changed during startup"
+		break
+	fi
+	if ! process_running; then
+		if wait "$XRAY_PID"; then child_status=0; else child_status=$?; fi
+		XRAY_PID=
+		fail "Xray exited before readiness (status $child_status)"
+	fi
+	sleep 1
+	attempt=$((attempt + 1))
+done
+
+if ! process_running; then
+	if wait "$XRAY_PID"; then child_status=0; else child_status=$?; fi
+	XRAY_PID=
+	fail "Xray exited before readiness (status $child_status)"
+fi
+process_matches || {
+	stop_child
+	fail "Xray process identity could not be verified"
+}
+write_ready
+if ! process_matches; then
+	clear_ready
+	stop_child
+	fail "Xray process stopped before readiness was confirmed"
+fi
+
+log "managed Xray process is ready"
+start_network_when_ready || true
+if ! process_matches; then
+	if stop_network; then
+		clear_ready
+	else
+		log "ERROR: readiness marker retained because network cleanup failed during startup"
+		exit 1
+	fi
+	stop_child
+	fail "Xray process stopped while Vasle networking was activating"
+fi
+if wait "$XRAY_PID"; then child_status=0; else child_status=$?; fi
+XRAY_PID=
+if stop_network; then
+	clear_ready
+else
+	log "ERROR: readiness marker retained because network cleanup failed"
+	exit 1
+fi
+if [ "$child_status" -ne 0 ]; then
+	log "ERROR: managed Xray process exited unexpectedly (status $child_status)"
+	exit "$child_status"
+fi
+
+log "managed Xray process exited"
+exit 0

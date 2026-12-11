@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a reproducible Vasle defect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include subscription URLs, UUIDs, credentials, private keys, router backups, public IP addresses, or unredacted logs.
+  - type: input
+    id: version
+    attributes:
+      label: Vasle version or commit
+      placeholder: Version or commit hash
+    validations:
+      required: true
+  - type: input
+    id: openwrt
+    attributes:
+      label: OpenWrt release and target
+      placeholder: Release, target, and package manager
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Sanitized reproduction steps
+    validations:
+      required: true
+  - type: textarea
+    id: checks
+    attributes:
+      label: Checks already run

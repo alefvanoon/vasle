@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          check-latest: false
+          package-manager-cache: false
+
+      - name: Run host regression tests
+        run: node --test tests/*.test.js
+
+      - name: Install pinned Gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=8.30.1
+          archive="$RUNNER_TEMP/gitleaks_${version}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location \
+            --connect-timeout 10 --max-time 60 \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' \
+            551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb \
+            "$archive" | sha256sum --check --status
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan source tree for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -Eq '(^|/)(backups|dist|local-private)/'; then
+            echo 'Refusing to scan/publish a tree containing tracked backup or local-private artifacts.' >&2
+            exit 1
+          fi
+          source_dir="$RUNNER_TEMP/vasle-source-scan"
+          mkdir -p "$source_dir"
+          git archive HEAD | tar -x -C "$source_dir"
+          # Scan the checked-out tree only. This avoids exposing findings from
+          # historical private blobs in CI output; history remediation remains
+          # a separate release gate.
+          "$RUNNER_TEMP/gitleaks" dir --redact=100 --no-banner \
+            --log-level=error "$source_dir"
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: find htdocs -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
+
+      - name: Check shell syntax
+        shell: bash
+        run: |
+          find . -path './.git' -prune -o -type f -name '*.sh' -print0 |
+            xargs -0 -r -n1 sh -n
+          for file in root/usr/bin/vasle root/usr/libexec/vasle/* root/etc/init.d/vasle*; do
+            [ ! -f "$file" ] || sh -n "$file"
+          done
+
+      - name: Run ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends shellcheck
+          shellcheck --severity=warning --shell=sh \
+            install.sh \
+            root/usr/bin/vasle \
+            root/usr/libexec/vasle/migrate \
+            root/usr/libexec/vasle/network \
+            root/usr/libexec/vasle/reconcile-cron \
+            root/usr/libexec/vasle/xray-run \
+            root/etc/init.d/vasle \
+            root/etc/init.d/vasle-xray
+
+      - name: Build pinned Ucode compiler and validate rpcd module syntax
+        env:
+          UCODE_COMMIT: b885dd0fe1e974551fb1233ca5f3aa74d80b74d9
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential cmake git libjson-c-dev libmd-dev pkgconf zlib1g-dev
+          source_dir="$RUNNER_TEMP/ucode-source"
+          build_dir="$RUNNER_TEMP/ucode-build"
+          mkdir -p "$source_dir"
+          git -C "$source_dir" init --quiet
+          git -C "$source_dir" remote add origin https://github.com/jow-/ucode.git
+          git -C "$source_dir" fetch --quiet --depth 1 origin "$UCODE_COMMIT"
+          git -C "$source_dir" checkout --quiet --detach FETCH_HEAD
+          cmake -S "$source_dir" -B "$build_dir" \
+            -DFS_SUPPORT=ON \
+            -DMATH_SUPPORT=ON \
+            -DSTRUCT_SUPPORT=ON \
+            -DZLIB_SUPPORT=ON \
+            -DUCI_SUPPORT=OFF \
+            -DUBUS_SUPPORT=OFF \
+            -DULOOP_SUPPORT=OFF \
+            -DRESOLV_SUPPORT=OFF \
+            -DRTNL_SUPPORT=OFF \
+            -DNL80211_SUPPORT=OFF \
+            -DLOG_SUPPORT=OFF \
+            -DDIGEST_SUPPORT=OFF
+          cmake --build "$build_dir" --parallel 2
+          ucode_bin=$(find "$build_dir" -type f -name ucode -perm -u+x -print -quit)
+          test -n "$ucode_bin"
+          # `uci` and `luci.sys` are OpenWrt runtime modules and are intentionally
+          # dynamic here; `fs` is resolved from the compiler build directory.
+          LD_LIBRARY_PATH="$build_dir:$build_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$ucode_bin" -L "$build_dir" -cdynlink=uci,dynlink=luci.sys \
+            -o "$RUNNER_TEMP/luci.vasle.uc" root/usr/share/rpcd/ucode/luci.vasle
+
+      - name: Check whitespace errors
+        run: git diff --check HEAD^1 HEAD

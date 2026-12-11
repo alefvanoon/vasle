@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 
-const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vpn_manager', 'utf8');
+const source = fs.readFileSync('root/usr/share/rpcd/ucode/luci.vasle', 'utf8');
 
 test('Xray endpoint hostnames resolve using the WAN bootstrap DNS servers', () => {
 	assert.ok(/function resolveServerAddress\(address\)/.test(source), 'endpoint resolver is implemented');

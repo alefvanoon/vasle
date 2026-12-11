@@ -1,0 +1,46 @@
+{
+	"luci-app-vasle": {
+		"description": "Vasle LuCI controls",
+		"read": {
+			"ubus": {
+				"luci.vasle": [
+					"status",
+					"getData",
+					"diagnostics",
+					"logs",
+					"firefoxStatus",
+					"firefoxLocations",
+					"firefoxSignInStatus"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.vasle": [
+					"saveSubscription",
+					"deleteSubscription",
+					"refreshSubscription",
+					"refreshAll",
+					"replaceServers",
+					"setFavorite",
+					"selectServer",
+					"saveXrayOptions",
+					"saveXrayRoutingRule",
+					"addManualServer",
+					"setProvider",
+					"serviceAction",
+					"setAutostart",
+					"setPublicIp",
+					"setAutoUpdate",
+					"testLatency",
+					"internetTest",
+					"clearLogs",
+					"firefoxPower",
+					"firefoxSignIn",
+					"firefoxSignInAnswer",
+					"firefoxSelectLocation"
+				]
+			}
+		}
+	}
+}

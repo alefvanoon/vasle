@@ -1,0 +1,1026 @@
+#!/bin/sh
+# Vasle-owned transparent-proxy policy routing. Only the inet vasle table and
+# exact policy state recorded in network.state are managed here.
+
+set -u
+umask 077
+
+DATA_FILE=/etc/vasle/data.json
+XRAY_CONFIG=/etc/vasle/xray.json
+XRAY_READY=/var/run/vasle/xray.ready
+PROC_DIR=/proc
+RUN_DIR=/var/run/vasle
+STATE_FILE=/var/run/vasle/network.state
+NFT_TABLE=vasle
+NFT_COMMENT=vasle-managed-v1
+DEFAULT_MARK=256
+DEFAULT_TABLE=100
+RULE_PRIORITY=10000
+LOCK_DIR=/var/run/vasle/network.lock
+LOCK_HELD=0
+STATUS_MODE=0
+
+say() {
+	printf '%s\n' "Vasle network: $*"
+}
+
+fail() {
+	[ "$STATUS_MODE" = 1 ] && return 1
+	say "ERROR: $*" >&2
+	logger -t vasle-network -p user.err -- "$*" >/dev/null 2>&1 || true
+	return 1
+}
+
+uci_value() {
+	uci -q get "vasle.main.$1" 2>/dev/null || true
+}
+
+valid_uint() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	return 0
+}
+
+valid_interface() {
+	case "$1" in
+		''|*[!A-Za-z0-9_.-]*) return 1 ;;
+	esac
+	case "$1" in
+		[A-Za-z0-9]*) ;;
+		*) return 1 ;;
+	esac
+	length=$(expr length "$1") || return 1
+	[ "$length" -le 15 ]
+}
+
+safe_dir() {
+	dir=$1
+	if [ -L "$dir" ]; then
+		fail "runtime directory is a symbolic link; refusing to write there"
+		return 1
+	fi
+	if [ ! -d "$dir" ]; then
+		mkdir "$dir" 2>/dev/null || {
+			fail "could not create the private runtime directory"
+			return 1
+		}
+		chmod 700 "$dir" || {
+			rmdir "$dir" 2>/dev/null || true
+			fail "could not protect the private runtime directory"
+			return 1
+		}
+	fi
+	meta=$(stat -c '%u %a' "$dir" 2>/dev/null) || {
+		fail "could not verify the private runtime directory"
+		return 1
+	}
+	set -- $meta
+	[ "$#" -eq 2 ] && [ "$1" = 0 ] && [ "$2" = 700 ] || {
+		fail "runtime directory must be root-owned with mode 0700"
+		return 1
+	}
+}
+
+safe_file() {
+	file=$1
+	mode=$2
+	[ -f "$file" ] && [ ! -L "$file" ] || return 1
+	meta=$(stat -c '%u %a' "$file" 2>/dev/null) || return 1
+	set -- $meta
+	[ "$#" -eq 2 ] && [ "$1" = 0 ] && [ "$2" = "$mode" ]
+}
+
+safe_existing_run_dir() {
+	[ -d "$RUN_DIR" ] && [ ! -L "$RUN_DIR" ] || return 1
+	meta=$(stat -c '%u %a' "$RUN_DIR" 2>/dev/null) || return 1
+	set -- $meta
+	[ "$#" -eq 2 ] && [ "$1" = 0 ] && [ "$2" = 700 ]
+}
+
+file_value() {
+	file=$1
+	key=$2
+	awk -F= -v key="$key" '
+		$1 == key { count++; value = substr($0, index($0, "=") + 1) }
+		END { if (count != 1) exit 1; print value }
+	' "$file"
+}
+
+state_write() {
+	tmp=$(mktemp "$RUN_DIR/.network-state.XXXXXX") || return 1
+	{
+		printf 'version=1\n'
+		printf 'interface=%s\n' "$LAN_IF"
+		printf 'mark=%s\n' "$MARK"
+		printf 'table=%s\n' "$ROUTE_TABLE"
+		printf 'port=%s\n' "$NFT_PORT"
+		printf 'priority=%s\n' "$RULE_PRIORITY"
+		printf 'route4=%s\n' "$ROUTE4"
+		printf 'rule4=%s\n' "$RULE4"
+		printf 'route6=%s\n' "$ROUTE6"
+		printf 'rule6=%s\n' "$RULE6"
+		printf 'table_owned=%s\n' "$TABLE_OWNED"
+		printf 'pending=%s\n' "$PENDING"
+	} >"$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	chmod 600 "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	mv -f "$tmp" "$STATE_FILE" || {
+		rm -f "$tmp"
+		return 1
+	}
+}
+
+state_load() {
+	safe_existing_run_dir || return 1
+	safe_file "$STATE_FILE" 600 || return 1
+	S_VERSION=$(file_value "$STATE_FILE" version) || return 1
+	S_INTERFACE=$(file_value "$STATE_FILE" interface) || return 1
+	S_MARK=$(file_value "$STATE_FILE" mark) || return 1
+	S_TABLE=$(file_value "$STATE_FILE" table) || return 1
+	S_PORT=$(file_value "$STATE_FILE" port) || return 1
+	S_PRIORITY=$(file_value "$STATE_FILE" priority) || return 1
+	S_ROUTE4=$(file_value "$STATE_FILE" route4) || return 1
+	S_RULE4=$(file_value "$STATE_FILE" rule4) || return 1
+	S_ROUTE6=$(file_value "$STATE_FILE" route6) || return 1
+	S_RULE6=$(file_value "$STATE_FILE" rule6) || return 1
+	S_TABLE_OWNED=$(file_value "$STATE_FILE" table_owned) || return 1
+	if grep -q '^pending=' "$STATE_FILE"; then
+		S_PENDING=$(file_value "$STATE_FILE" pending) || return 1
+	else
+		S_PENDING=none
+	fi
+	[ "$S_VERSION" = 1 ] || return 1
+	valid_interface "$S_INTERFACE" || return 1
+	valid_uint "$S_MARK" && [ "$S_MARK" -ge 1 ] && [ "$S_MARK" -le 65535 ] || return 1
+	valid_uint "$S_TABLE" && [ "$S_TABLE" -ge 1 ] && [ "$S_TABLE" -le 252 ] || return 1
+	valid_uint "$S_PORT" && [ "$S_PORT" -ge 1024 ] && [ "$S_PORT" -le 65535 ] || return 1
+	[ "$S_PRIORITY" = 10000 ] || return 1
+	for value in "$S_ROUTE4" "$S_RULE4" "$S_ROUTE6" "$S_RULE6" "$S_TABLE_OWNED"; do
+		[ "$value" = 0 ] || [ "$value" = 1 ] || return 1
+	done
+	case "$S_PENDING" in none|route4|route6|rule4|rule6) ;; *) return 1 ;; esac
+}
+
+find_xray() {
+	for candidate in /usr/bin/xray /usr/libexec/vasle/xray; do
+		if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+			XRAY_BIN=$candidate
+			return 0
+		fi
+	done
+	fail "Xray binary was not found at a supported Vasle path"
+}
+
+lock_release() {
+	[ "$LOCK_HELD" != 0 ] || return 0
+	if safe_existing_run_dir && [ -d "$LOCK_DIR" ] && [ ! -L "$LOCK_DIR" ]; then
+		if [ "$LOCK_HELD" = 2 ] && [ ! -e "$LOCK_DIR/owner" ] && [ ! -L "$LOCK_DIR/owner" ]; then
+			rmdir "$LOCK_DIR" 2>/dev/null || true
+		elif safe_file "$LOCK_DIR/owner" 600; then
+			lock_pid=$(file_value "$LOCK_DIR/owner" pid 2>/dev/null) || lock_pid=
+			if [ "$lock_pid" = "$$" ]; then
+				rm -f "$LOCK_DIR/owner"
+				rmdir "$LOCK_DIR" 2>/dev/null || true
+			fi
+		fi
+	fi
+	LOCK_HELD=0
+}
+
+lock_acquire() {
+	safe_dir "$RUN_DIR" || return 1
+	attempt=0
+	while [ "$attempt" -lt 4 ]; do
+		if mkdir "$LOCK_DIR" 2>/dev/null; then
+			LOCK_HELD=2
+			chmod 700 "$LOCK_DIR" || {
+				rmdir "$LOCK_DIR" 2>/dev/null || true
+				LOCK_HELD=0
+				fail "could not protect the network operation lock"
+				return 1
+			}
+			printf 'pid=%s\n' "$$" >"$LOCK_DIR/owner" || {
+				rm -f "$LOCK_DIR/owner"
+				rmdir "$LOCK_DIR" 2>/dev/null || true
+				LOCK_HELD=0
+				fail "could not record the network operation lock owner"
+				return 1
+			}
+			chmod 600 "$LOCK_DIR/owner" || {
+				rm -f "$LOCK_DIR/owner"
+				rmdir "$LOCK_DIR" 2>/dev/null || true
+				LOCK_HELD=0
+				fail "could not protect the network operation lock owner"
+				return 1
+			}
+			LOCK_HELD=1
+			return 0
+		fi
+
+		if [ -L "$LOCK_DIR" ] || [ ! -d "$LOCK_DIR" ]; then
+			fail "network operation lock is unsafe"
+			return 1
+		fi
+		if safe_file "$LOCK_DIR/owner" 600; then
+			lock_pid=$(file_value "$LOCK_DIR/owner" pid 2>/dev/null) || lock_pid=
+			if valid_uint "$lock_pid" && [ "$lock_pid" -gt 1 ] && kill -0 "$lock_pid" 2>/dev/null; then
+				lock_cmdline=$(tr '\000' ' ' <"$PROC_DIR/$lock_pid/cmdline" 2>/dev/null) || lock_cmdline=
+				case "$lock_cmdline" in
+					*"$0"*)
+						if [ "${1:-}" = stop ] && [ "$attempt" -lt 10 ]; then
+							attempt=$((attempt + 1))
+							sleep 1
+							continue
+						fi
+						fail "another Vasle network operation is in progress"
+						return 1
+						;;
+					esac
+			fi
+			stale_dir=$(mktemp -d "$RUN_DIR/.stale-network-lock.XXXXXX") || {
+				fail "could not prepare stale network lock recovery"
+				return 1
+			}
+			rmdir "$stale_dir" || return 1
+			if mv "$LOCK_DIR" "$stale_dir" 2>/dev/null; then
+				rm -f "$stale_dir/owner"
+				rmdir "$stale_dir" 2>/dev/null || true
+				continue
+			fi
+		fi
+		attempt=$((attempt + 1))
+		sleep 1
+	done
+	fail "could not acquire or safely recover the network operation lock"
+	return 1
+}
+
+mark_hex() {
+	printf '0x%x' "$1"
+}
+
+table_output() {
+	nft list table inet "$NFT_TABLE" 2>/dev/null
+}
+
+table_is_owned() {
+	output=$(table_output) || return 1
+	case "$output" in
+		*"comment \"$NFT_COMMENT\""*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+table_exists() {
+	nft list table inet "$NFT_TABLE" >/dev/null 2>&1
+}
+
+policy_conflict() {
+	family=$1
+	rules=$(ip "-$family" rule show 2>/dev/null) || {
+		fail "IPv$family policy routing is unavailable"
+		return 1
+	}
+	expected_mark=$(mark_hex "$MARK")/$(mark_hex "$MARK")
+	seen=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		pref=$(printf '%s\n' "$line" | cut -d: -f1)
+		case "$pref" in
+			0|32766|32767) continue ;;
+		esac
+		if [ "$ACTIVE_STATE" = 1 ]; then
+			case "$line" in
+				"$RULE_PRIORITY:"*"fwmark $expected_mark "*"lookup $ROUTE_TABLE"*)
+					seen=1
+					continue
+					;;
+			esac
+		fi
+		fail "an existing IPv$family policy rule may conflict; Vasle made no network changes"
+		return 1
+	done <<EOF
+$rules
+EOF
+	if [ "$ACTIVE_STATE" = 1 ] && [ "$seen" != 1 ]; then
+		fail "the Vasle IPv$family policy rule is missing; interception remains off"
+		return 1
+	fi
+	return 0
+}
+
+route_table_conflict() {
+	family=$1
+	routes=$(ip "-$family" route show table "$ROUTE_TABLE" 2>/dev/null) || {
+		fail "IPv$family routing table inspection failed"
+		return 1
+	}
+	[ -n "$routes" ] || {
+		[ "$ACTIVE_STATE" = 0 ] && return 0
+		fail "the Vasle IPv$family local route is missing"
+		return 1
+	}
+	[ "$ACTIVE_STATE" = 1 ] || {
+		fail "routing table $ROUTE_TABLE is already in use; choose another Vasle table"
+		return 1
+	}
+	seen=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		case "$family:$line" in
+			4:"local default dev lo "*|4:"local 0.0.0.0/0 dev lo "*|6:"local default dev lo "*|6:"local ::/0 dev lo "*)
+				[ "$seen" = 0 ] || {
+					fail "routing table $ROUTE_TABLE contains duplicate Vasle routes"
+					return 1
+				}
+				seen=1
+				;;
+			*)
+				fail "routing table $ROUTE_TABLE contains a route Vasle does not own"
+				return 1
+				;;
+		esac
+	done <<EOF
+$routes
+EOF
+	[ "$seen" = 1 ] || {
+		fail "the Vasle IPv$family local route is missing"
+		return 1
+	}
+}
+
+rule_present() {
+	family=$1
+	priority=$2
+	mark=$(mark_hex "$3")/$(mark_hex "$3")
+	table=$4
+	rules=$(ip "-$family" rule show 2>/dev/null) || return 2
+	while IFS= read -r line; do
+		case "$line" in
+			"$priority:"*"fwmark $mark "*"lookup $table"*) return 0 ;;
+		esac
+	done <<EOF
+$rules
+EOF
+	return 1
+}
+
+owned_route_present() {
+	family=$1
+	table=$2
+	routes=$(ip "-$family" route show table "$table" 2>/dev/null) || return 2
+	while IFS= read -r line; do
+		case "$family:$line" in
+			4:"local default dev lo "*|4:"local 0.0.0.0/0 dev lo "*|6:"local default dev lo "*|6:"local ::/0 dev lo "*) return 0 ;;
+		esac
+	done <<EOF
+$routes
+EOF
+	return 1
+}
+
+write_nft_rules() {
+	NFT_FILE=$(mktemp "$RUN_DIR/.rules.XXXXXX") || {
+		fail "could not create a private nftables candidate"
+		return 1
+	}
+	if [ "$TABLE_EXISTS" = 1 ]; then
+		printf 'delete table inet %s\n' "$NFT_TABLE" >"$NFT_FILE" || {
+			rm -f "$NFT_FILE"
+			NFT_FILE=
+			return 1
+		}
+	fi
+	mark=$(mark_hex "$MARK")
+	if ! cat >>"$NFT_FILE" <<EOF
+table inet vasle {
+	comment "vasle-managed-v1"
+	chain prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+		iifname "$LAN_IF" fib daddr type local return
+		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 return
+		iifname "$LAN_IF" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 } return
+		iifname "$LAN_IF" ip6 daddr { ::/128, ::1/128, ::ffff:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, 100::/64, 2001::/23, 2001:db8::/32, 2002::/16, fc00::/7, fe80::/10, ff00::/8 } return
+		iifname "$LAN_IF" meta l4proto tcp tproxy to :$NFT_PORT meta mark set (meta mark | $mark) accept
+		iifname "$LAN_IF" meta l4proto udp tproxy to :$NFT_PORT meta mark set (meta mark | $mark) accept
+	}
+}
+EOF
+	then
+		rm -f "$NFT_FILE"
+		NFT_FILE=
+		fail "could not write the nftables candidate"
+		return 1
+	fi
+	chmod 600 "$NFT_FILE" || {
+		rm -f "$NFT_FILE"
+		NFT_FILE=
+		return 1
+	}
+	nft -c -f "$NFT_FILE" >/dev/null 2>&1 || {
+		rm -f "$NFT_FILE"
+		NFT_FILE=
+		fail "nftables rejected the Vasle candidate; traffic remains direct"
+		return 1
+	}
+}
+
+add_routes_and_rules() {
+	mark_value=$(mark_hex "$MARK")
+	mask_value=$(mark_hex "$MARK")
+	PENDING=route4
+	state_write || {
+		PENDING=none
+		fail "could not record the pending Vasle IPv4 route operation"
+		return 1
+	}
+	ip -4 route add local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" || {
+		fail "could not add the Vasle IPv4 local route"
+		return 1
+	}
+	ROUTE4=1
+	PENDING=none
+	state_write || {
+		ip -4 route del local 0.0.0.0/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+		ROUTE4=0
+		fail "could not record the Vasle IPv4 route ownership"
+		return 1
+	}
+	PENDING=route6
+	state_write || {
+		PENDING=none
+		fail "could not record the pending Vasle IPv6 route operation"
+		return 1
+	}
+	ip -6 route add local ::/0 dev lo table "$ROUTE_TABLE" || {
+		fail "could not add the Vasle IPv6 local route"
+		return 1
+	}
+	ROUTE6=1
+	PENDING=none
+	state_write || {
+		ip -6 route del local ::/0 dev lo table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+		ROUTE6=0
+		fail "could not record the Vasle IPv6 route ownership"
+		return 1
+	}
+	PENDING=rule4
+	state_write || {
+		PENDING=none
+		fail "could not record the pending Vasle IPv4 policy-rule operation"
+		return 1
+	}
+	ip -4 rule add priority "$RULE_PRIORITY" fwmark "$mark_value/$mask_value" table "$ROUTE_TABLE" || {
+		fail "could not add the Vasle IPv4 policy rule"
+		return 1
+	}
+	RULE4=1
+	PENDING=none
+	state_write || {
+		ip -4 rule del priority "$RULE_PRIORITY" fwmark "$mark_value/$mask_value" table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+		RULE4=0
+		fail "could not record the Vasle IPv4 policy rule ownership"
+		return 1
+	}
+	PENDING=rule6
+	state_write || {
+		PENDING=none
+		fail "could not record the pending Vasle IPv6 policy-rule operation"
+		return 1
+	}
+	ip -6 rule add priority "$RULE_PRIORITY" fwmark "$mark_value/$mask_value" table "$ROUTE_TABLE" || {
+		fail "could not add the Vasle IPv6 policy rule"
+		return 1
+	}
+	RULE6=1
+	PENDING=none
+	state_write || {
+		ip -6 rule del priority "$RULE_PRIORITY" fwmark "$mark_value/$mask_value" table "$ROUTE_TABLE" >/dev/null 2>&1 || true
+		RULE6=0
+		fail "could not record the Vasle IPv6 policy rule ownership"
+		return 1
+	}
+}
+
+start_network() {
+	enabled=$(uci_value enabled)
+	if [ "$enabled" != 1 ]; then
+		stop_owned
+		return $?
+	fi
+	safe_dir "$RUN_DIR" || return 1
+	detect_lan_interface || { stop_owned || true; return 1; }
+	load_policy || { stop_owned || true; return 1; }
+	SELECTED=$(selected_server) || { stop_owned || true; return 1; }
+	check_xray_ready "$SELECTED" || { stop_owned || true; return 1; }
+
+	ACTIVE_STATE=0
+	TABLE_EXISTS=0
+	if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
+		state_load || {
+			fail "existing Vasle network state cannot be verified"
+			return 1
+		}
+		if [ "$S_INTERFACE" != "$LAN_IF" ] || [ "$S_MARK" != "$MARK" ] || [ "$S_TABLE" != "$ROUTE_TABLE" ] || [ "$S_PORT" != "$NFT_PORT" ]; then
+			REQUESTED_INTERFACE=$LAN_IF
+			REQUESTED_MARK=$MARK
+			REQUESTED_TABLE=$ROUTE_TABLE
+			REQUESTED_PORT=$NFT_PORT
+			stop_owned || return 1
+			LAN_IF=$REQUESTED_INTERFACE
+			MARK=$REQUESTED_MARK
+			ROUTE_TABLE=$REQUESTED_TABLE
+			NFT_PORT=$REQUESTED_PORT
+			ACTIVE_STATE=0
+		else
+			LAN_IF=$S_INTERFACE
+			MARK=$S_MARK
+			ROUTE_TABLE=$S_TABLE
+			NFT_PORT=$S_PORT
+			RULE_PRIORITY=$S_PRIORITY
+			ROUTE4=$S_ROUTE4
+			RULE4=$S_RULE4
+			ROUTE6=$S_ROUTE6
+			RULE6=$S_RULE6
+			TABLE_OWNED=$S_TABLE_OWNED
+			ACTIVE_STATE=1
+			if [ "$S_PENDING" != none ]; then
+				REQUESTED_INTERFACE=$LAN_IF
+				REQUESTED_MARK=$MARK
+				REQUESTED_TABLE=$ROUTE_TABLE
+				REQUESTED_PORT=$NFT_PORT
+				stop_owned || return 1
+				LAN_IF=$REQUESTED_INTERFACE
+				MARK=$REQUESTED_MARK
+				ROUTE_TABLE=$REQUESTED_TABLE
+				NFT_PORT=$REQUESTED_PORT
+				ACTIVE_STATE=0
+				TABLE_EXISTS=0
+				ROUTE4=0
+				RULE4=0
+				ROUTE6=0
+				RULE6=0
+				TABLE_OWNED=0
+				PENDING=none
+			fi
+		fi
+	fi
+
+	if [ "$ACTIVE_STATE" = 0 ]; then
+		if table_exists; then
+			fail "inet vasle is occupied without Vasle runtime ownership state"
+			return 1
+		fi
+		RULE_PRIORITY=10000
+		ROUTE4=0
+		RULE4=0
+		ROUTE6=0
+		RULE6=0
+		TABLE_OWNED=0
+		policy_conflict 4 || return 1
+		policy_conflict 6 || return 1
+		route_table_conflict 4 || return 1
+		route_table_conflict 6 || return 1
+		state_write || {
+			fail "could not record Vasle network ownership"
+			return 1
+		}
+	else
+		if table_exists; then
+			table_is_owned || {
+				fail "inet vasle exists but is not Vasle-owned"
+				return 1
+			}
+			[ "$TABLE_OWNED" = 1 ] || {
+				fail "Vasle table and runtime state disagree"
+				return 1
+			}
+			TABLE_EXISTS=1
+		fi
+		policy_conflict 4 || { stop_owned || true; return 1; }
+		policy_conflict 6 || { stop_owned || true; return 1; }
+		route_table_conflict 4 || { stop_owned || true; return 1; }
+		route_table_conflict 6 || { stop_owned || true; return 1; }
+	fi
+
+	write_nft_rules || { stop_owned || true; return 1; }
+	if [ "$ACTIVE_STATE" = 0 ]; then
+		add_routes_and_rules || { rm -f "$NFT_FILE"; stop_owned || true; return 1; }
+	fi
+
+	TABLE_OWNED=1
+	state_write || {
+		rm -f "$NFT_FILE"
+		fail "could not record Vasle nft ownership"
+		stop_owned || true
+		return 1
+	}
+	nft -f "$NFT_FILE" >/dev/null 2>&1 || {
+		rm -f "$NFT_FILE"
+		NFT_FILE=
+		fail "could not apply the validated Vasle nft table"
+		stop_owned || true
+		return 1
+	}
+	rm -f "$NFT_FILE"
+	NFT_FILE=
+	say "transparent proxy is active on the configured LAN interface; TCP/UDP port 53 bypasses interception and DNS leak protection is unsupported"
+	return 0
+}
+
+ACTIVE_STATE=0
+TABLE_EXISTS=0
+LAN_IF=
+MARK=$DEFAULT_MARK
+ROUTE_TABLE=$DEFAULT_TABLE
+NFT_PORT=12345
+ROUTE4=0
+RULE4=0
+ROUTE6=0
+RULE6=0
+TABLE_OWNED=0
+PENDING=none
+RULE_PRIORITY=10000
+NFT_FILE=
+
+stop_owned() {
+	if [ ! -e "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ]; then
+		if table_exists; then
+			if table_is_owned; then
+				fail "owned nft table exists without its runtime state; leaving it untouched"
+			else
+				fail "inet vasle is occupied by a table Vasle cannot verify; leaving it untouched"
+			fi
+			return 1
+		fi
+		return 0
+	fi
+	state_load || {
+		fail "network runtime state is untrusted; refusing cleanup"
+		return 1
+	}
+
+	if table_exists; then
+		table_is_owned || {
+			fail "inet vasle is not marked as Vasle-owned; refusing to delete it"
+			return 1
+		}
+		[ "$S_TABLE_OWNED" = 1 ] || {
+			fail "nft table ownership state does not match; refusing to delete it"
+			return 1
+		}
+		nft delete table inet "$NFT_TABLE" || {
+			fail "could not remove the Vasle nft table"
+			return 1
+		}
+	fi
+
+	mark_value=$(mark_hex "$S_MARK")
+	mask_value=$(mark_hex "$S_MARK")
+	if [ "$S_RULE4" = 1 ] || [ "$S_PENDING" = rule4 ]; then
+		ip -4 rule del priority "$S_PRIORITY" fwmark "$mark_value/$mask_value" table "$S_TABLE" >/dev/null 2>&1 || true
+		rule_present 4 "$S_PRIORITY" "$S_MARK" "$S_TABLE"
+		check_result=$?
+		[ "$check_result" = 1 ] || {
+			fail "could not verify removal of the Vasle IPv4 policy rule"
+			return 1
+		}
+	fi
+	if [ "$S_ROUTE4" = 1 ] || [ "$S_PENDING" = route4 ]; then
+		ip -4 route del local 0.0.0.0/0 dev lo table "$S_TABLE" >/dev/null 2>&1 || true
+		owned_route_present 4 "$S_TABLE"
+		check_result=$?
+		[ "$check_result" = 1 ] || {
+			fail "could not verify removal of the Vasle IPv4 local route"
+			return 1
+		}
+	fi
+	if [ "$S_RULE6" = 1 ] || [ "$S_PENDING" = rule6 ]; then
+		ip -6 rule del priority "$S_PRIORITY" fwmark "$mark_value/$mask_value" table "$S_TABLE" >/dev/null 2>&1 || true
+		rule_present 6 "$S_PRIORITY" "$S_MARK" "$S_TABLE"
+		check_result=$?
+		[ "$check_result" = 1 ] || {
+			fail "could not verify removal of the Vasle IPv6 policy rule"
+			return 1
+		}
+	fi
+	if [ "$S_ROUTE6" = 1 ] || [ "$S_PENDING" = route6 ]; then
+		ip -6 route del local ::/0 dev lo table "$S_TABLE" >/dev/null 2>&1 || true
+		owned_route_present 6 "$S_TABLE"
+		check_result=$?
+		[ "$check_result" = 1 ] || {
+			fail "could not verify removal of the Vasle IPv6 local route"
+			return 1
+		}
+	fi
+	rm -f "$STATE_FILE" || {
+		fail "network state was removed but its runtime record could not be cleared"
+		return 1
+	}
+	return 0
+}
+
+emit_status() {
+	STATUS_MODE=0
+	printf '%s\n' "$1"
+	return "$2"
+}
+
+network_status() {
+	STATUS_MODE=1
+	command -v nft >/dev/null 2>&1 || {
+		emit_status unhealthy 1
+		return $?
+	}
+	if [ -L "$RUN_DIR" ] || { [ -d "$RUN_DIR" ] && ! safe_existing_run_dir; }; then
+		emit_status unhealthy 1
+		return $?
+	fi
+	if [ -L "$LOCK_DIR" ]; then
+		emit_status unhealthy 1
+		return $?
+	fi
+	if [ -d "$LOCK_DIR" ]; then
+		if [ -e "$LOCK_DIR/owner" ] || [ -L "$LOCK_DIR/owner" ]; then
+			if ! safe_file "$LOCK_DIR/owner" 600; then
+				emit_status unhealthy 1
+				return $?
+			fi
+			lock_pid=$(file_value "$LOCK_DIR/owner" pid) || {
+				emit_status unhealthy 1
+				return $?
+			}
+			if valid_uint "$lock_pid" && [ "$lock_pid" -gt 1 ] && kill -0 "$lock_pid" 2>/dev/null; then
+				lock_cmdline=$(tr '\000' ' ' <"$PROC_DIR/$lock_pid/cmdline" 2>/dev/null) || lock_cmdline=
+				case "$lock_cmdline" in
+					*"$0"*) emit_status transitioning 2; return $? ;;
+					esac
+			fi
+			emit_status unhealthy 1
+			return $?
+		fi
+		emit_status transitioning 2
+		return $?
+	fi
+
+	enabled=$(uci_value enabled)
+	state_exists=0
+	table_active=0
+	if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
+		state_exists=1
+	fi
+	table_exists && table_active=1
+
+	if [ "$state_exists" = 0 ] && [ "$table_active" = 0 ]; then
+		if ! load_policy; then
+			emit_status unhealthy 1
+			return $?
+		fi
+		for family in 4 6; do
+			routes=$(ip "-$family" route show table "$ROUTE_TABLE" 2>/dev/null) || {
+				emit_status unhealthy 1
+				return $?
+			}
+			if [ -n "$routes" ]; then
+				emit_status unhealthy 1
+				return $?
+			fi
+			rule_present "$family" "$RULE_PRIORITY" "$MARK" "$ROUTE_TABLE"
+			rule_result=$?
+			[ "$rule_result" = 1 ] || {
+				emit_status unhealthy 1
+				return $?
+			}
+		done
+		emit_status inactive 0
+		return $?
+	fi
+
+	if [ "$state_exists" != 1 ] || [ "$table_active" != 1 ] || [ "$enabled" != 1 ]; then
+		emit_status unhealthy 1
+		return $?
+	fi
+	if ! state_load; then
+		emit_status unhealthy 1
+		return $?
+	fi
+	if [ "$S_PENDING" != none ] || [ "$S_TABLE_OWNED" != 1 ] ||
+	   [ "$S_ROUTE4" != 1 ] || [ "$S_RULE4" != 1 ] ||
+	   [ "$S_ROUTE6" != 1 ] || [ "$S_RULE6" != 1 ]; then
+		emit_status unhealthy 1
+		return $?
+	fi
+	if ! table_is_owned; then
+		emit_status unhealthy 1
+		return $?
+	fi
+
+	LAN_IF=$S_INTERFACE
+	MARK=$S_MARK
+	ROUTE_TABLE=$S_TABLE
+	NFT_PORT=$S_PORT
+	RULE_PRIORITY=$S_PRIORITY
+	ROUTE4=$S_ROUTE4
+	RULE4=$S_RULE4
+	ROUTE6=$S_ROUTE6
+	RULE6=$S_RULE6
+	TABLE_OWNED=$S_TABLE_OWNED
+	ACTIVE_STATE=1
+	policy_conflict 4 && policy_conflict 6 && route_table_conflict 4 && route_table_conflict 6 || {
+		emit_status unhealthy 1
+		return $?
+	}
+	SELECTED=$(selected_server) || {
+		emit_status unhealthy 1
+		return $?
+	}
+	check_xray_ready "$SELECTED" 0 || {
+		emit_status unhealthy 1
+		return $?
+	}
+	emit_status active 0
+	return $?
+}
+
+selected_server() {
+	safe_file "$DATA_FILE" 600 || {
+		fail "Vasle profile data is missing or not protected"
+		return 1
+	}
+	server_id=$(jsonfilter -i "$DATA_FILE" -e '@.selected_server' 2>/dev/null) || server_id=
+	case "$server_id" in
+		''|null|*[!A-Za-z0-9_-]*)
+			fail "select a valid Xray server before enabling traffic interception"
+			return 1
+			;;
+	esac
+	length=$(expr length "$server_id") || return 1
+	[ "$length" -le 100 ] || {
+		fail "selected server ID is invalid"
+		return 1
+	}
+	printf '%s\n' "$server_id"
+}
+
+check_xray_ready() {
+	selected=$1
+	validate_config=${2:-1}
+	find_xray || return 1
+	safe_file "$XRAY_CONFIG" 600 || {
+		fail "generated Xray configuration is missing or not protected"
+		return 1
+	}
+	safe_file "$XRAY_READY" 600 || {
+		fail "managed Xray readiness marker is missing or not protected"
+		return 1
+	}
+	pid=$(file_value "$XRAY_READY" pid) || {
+		fail "managed Xray readiness marker is invalid"
+		return 1
+	}
+	ready_server=$(file_value "$XRAY_READY" selected_server) || {
+		fail "managed Xray readiness marker is invalid"
+		return 1
+	}
+	ready_hash=$(file_value "$XRAY_READY" config_sha256) || {
+		fail "managed Xray readiness marker is invalid"
+		return 1
+	}
+	valid_uint "$pid" && [ "$pid" -gt 1 ] || {
+		fail "managed Xray process ID is invalid"
+		return 1
+	}
+	case "$ready_hash" in
+		''|*[!0-9a-fA-F]*) fail "managed Xray configuration hash is invalid"; return 1 ;;
+	esac
+	length=$(expr length "$ready_hash") || return 1
+	[ "$length" -eq 64 ] || {
+		fail "managed Xray configuration hash is invalid"
+		return 1
+	}
+	[ "$ready_server" = "$selected" ] || {
+		fail "Xray is not running the selected server"
+		return 1
+	}
+	config_hash=$(sha256sum "$XRAY_CONFIG" 2>/dev/null | awk '{ print $1 }') || config_hash=
+	[ "$config_hash" = "$ready_hash" ] || {
+		fail "Xray readiness marker does not match the active configuration"
+		return 1
+	}
+	kill -0 "$pid" 2>/dev/null || {
+		fail "managed Xray process is not running"
+		return 1
+	}
+	cmdline=$(tr '\000' ' ' <"$PROC_DIR/$pid/cmdline" 2>/dev/null) || cmdline=
+	case "$cmdline" in
+		*"$XRAY_BIN"*"$XRAY_CONFIG"*) ;;
+		*) fail "managed Xray process is not using the Vasle binary and configuration"; return 1 ;;
+	esac
+	if [ "$validate_config" = 1 ]; then
+		"$XRAY_BIN" run -test -c "$XRAY_CONFIG" >/dev/null 2>&1 || {
+			fail "Xray configuration validation failed; interception was not enabled"
+			return 1
+		}
+	fi
+}
+
+detect_lan_interface() {
+	LAN_IF=$(uci_value lan_interface)
+	if [ -z "$LAN_IF" ]; then
+		LAN_IF=$(uci -q get network.lan.device 2>/dev/null || true)
+		if [ -z "$LAN_IF" ]; then
+			LAN_IF=$(uci -q get network.lan.ifname 2>/dev/null || true)
+		fi
+	fi
+	valid_interface "$LAN_IF" || {
+		fail "could not determine one safe LAN interface; set vasle.main.lan_interface"
+		return 1
+	}
+	ip link show dev "$LAN_IF" >/dev/null 2>&1 || {
+		fail "configured LAN interface is unavailable"
+		return 1
+	}
+}
+
+load_policy() {
+	MARK=$(uci_value fwmark)
+	[ -n "$MARK" ] || MARK=$DEFAULT_MARK
+	ROUTE_TABLE=$(uci_value routing_table)
+	[ -n "$ROUTE_TABLE" ] || ROUTE_TABLE=$DEFAULT_TABLE
+	NFT_PORT=$(uci_value tproxy_port)
+	[ -n "$NFT_PORT" ] || NFT_PORT=12345
+	case "$MARK" in
+		0x*|0X*)
+			mark_digits=${MARK#??}
+			case "$mark_digits" in
+				''|*[!0-9a-fA-F]*)
+					fail "fwmark must be decimal or 0x followed by hexadecimal digits"
+					return 1
+					;;
+			esac
+			MARK=$(printf '%d' "0x$mark_digits" 2>/dev/null) || {
+				fail "fwmark is invalid"
+				return 1
+			}
+			;;
+		*)
+			valid_uint "$MARK" || {
+				fail "fwmark must be decimal or 0x followed by hexadecimal digits"
+				return 1
+			}
+			;;
+	esac
+	valid_uint "$MARK" && [ "$MARK" -ge 1 ] && [ "$MARK" -le 65535 ] || {
+		fail "fwmark must be a decimal number from 1 through 65535"
+		return 1
+	}
+	valid_uint "$ROUTE_TABLE" && [ "$ROUTE_TABLE" -ge 1 ] && [ "$ROUTE_TABLE" -le 252 ] || {
+		fail "routing table must be a decimal number from 1 through 252"
+		return 1
+	}
+	valid_uint "$NFT_PORT" && [ "$NFT_PORT" -ge 1024 ] && [ "$NFT_PORT" -le 65535 ] || {
+		fail "TProxy port must be from 1024 through 65535"
+		return 1
+	}
+}
+
+case "${1:-}" in
+	status)
+		[ "$#" -eq 1 ] || { printf '%s\n' unhealthy; exit 1; }
+		network_status
+		exit $?
+		;;
+	start|reload|reconcile)
+		trap 'lock_release; exit 1' HUP INT TERM
+		lock_acquire || { trap - HUP INT TERM; exit 1; }
+		start_network
+		;;
+	stop)
+		trap 'lock_release; exit 1' HUP INT TERM
+		lock_acquire || { trap - HUP INT TERM; exit 1; }
+		stop_owned
+		;;
+	status)
+		trap 'lock_release; exit 1' HUP INT TERM
+		lock_acquire || { trap - HUP INT TERM; exit 1; }
+		if table_exists && table_is_owned; then
+			say "owned nft table is present; TCP/UDP port 53 bypasses interception and DNS leak protection is unsupported"
+		else
+			say "transparent proxy is inactive"
+		fi
+		;;
+	*)
+		say "usage: network {start|stop|reload|reconcile|status}" >&2
+		exit 2
+		;;
+esac
+result=$?
+lock_release
+trap - HUP INT TERM
+exit "$result"
