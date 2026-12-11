@@ -1,0 +1,46 @@
+{
+	"luci-app-vpn-manager": {
+		"description": "VPN Manager LuCI controls",
+		"read": {
+			"ubus": {
+				"luci.vpn_manager": [
+					"status",
+					"getData",
+					"diagnostics",
+					"logs",
+					"firefoxStatus",
+					"firefoxLocations",
+					"firefoxSignInStatus"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.vpn_manager": [
+					"saveSubscription",
+					"deleteSubscription",
+					"refreshSubscription",
+					"refreshAll",
+					"replaceServers",
+					"setFavorite",
+					"selectServer",
+					"saveXrayOptions",
+					"saveXrayRoutingRule",
+					"addManualServer",
+					"setProvider",
+					"serviceAction",
+					"setAutostart",
+					"setPublicIp",
+					"setAutoUpdate",
+					"testLatency",
+					"internetTest",
+					"clearLogs",
+					"firefoxPower",
+					"firefoxSignIn",
+					"firefoxSignInAnswer",
+					"firefoxSelectLocation"
+				]
+			}
+		}
+	}
+}

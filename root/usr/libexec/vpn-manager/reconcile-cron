@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+CRON=/etc/crontabs/root
+TMP=/etc/crontabs/.root.vpn-manager.$$
+MARKER='# vpn-manager subscription refresh'
+HOURS=$(uci -q get vpn_manager.main.refresh_hours || echo 6)
+ENABLED=$(uci -q get vpn_manager.main.auto_update || echo 0)
+
+case "$HOURS" in
+	1|3|6|12|24) ;;
+	*) HOURS=6 ;;
+esac
+
+mkdir -p /etc/crontabs
+if [ ! -f "$CRON" ]; then
+	[ "$ENABLED" = 1 ] || exit 0
+	: >"$CRON"
+fi
+sed '/# vpn-manager subscription refresh$/d' "$CRON" >"$TMP"
+
+if [ "$ENABLED" = 1 ]; then
+	if [ "$HOURS" = 24 ]; then
+		SCHEDULE='15 3 * * *'
+	else
+		SCHEDULE="15 */$HOURS * * *"
+	fi
+	printf '%s %s\n' "$SCHEDULE /usr/bin/ubus call luci.vpn_manager refreshAll '{}' >/dev/null 2>&1" "$MARKER" >>"$TMP"
+fi
+
+if ! cmp -s "$CRON" "$TMP"; then
+	mv -f "$TMP" "$CRON"
+	chmod 600 "$CRON"
+	/etc/init.d/cron restart >/dev/null 2>&1 || true
+else
+	rm -f "$TMP"
+fi
+
+exit 0
