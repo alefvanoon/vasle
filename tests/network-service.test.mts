@@ -19,6 +19,8 @@ interface HarnessOptions {
   primaryXray?: boolean;
   enabled?: string;
   proxyRouter?: string;
+  strictDns?: string;
+  killSwitch?: string;
   selectedServer?: string;
   conflict?: string;
   lanInterface?: string;
@@ -100,6 +102,8 @@ if [ -d "$path" ]; then printf '0 700\n'; else printf '0 600\n'; fi
 if [ "$1" = -q ]; then shift; fi
 [ "$1" = get ] || exit 1
 case "$2" in
+  vasle.main.strict_dns) echo "$V_STRICT_DNS" ;;
+  vasle.main.kill_switch) echo "$V_KILL_SWITCH" ;;
   vasle.main.proxy_router) printf '%s\n' "$V_PROXY_ROUTER" ;;
   vasle.main.enabled) printf '%s\n' "$V_ENABLED" ;;
   vasle.main.lan_interface) printf '%s\n' "$V_LAN_INTERFACE" ;;
@@ -163,18 +167,26 @@ set -u
 ${shared}
 case "$1" in
   -c)
+    if grep -q 'create table inet vasle_guard' "$3"; then exit 0; fi
     cp "$3" "$D/candidate.nft"
     [ "$V_REJECT_NFT" = 0 ]
     ;;
   list)
+    if [ "$2" = tables ]; then
+      if [ -f "$D/guard" ]; then echo "table inet vasle_guard"; fi
+      exit 0
+    fi
+    if [ "$4" = vasle_guard ]; then cat "$D/guard"; exit $?; fi
     [ -f "$D/nft-table" ] || exit 1
     printf 'table inet vasle {\n comment "vasle-managed-v1"\n}\n'
     ;;
   -f)
+    if grep -q 'create table inet vasle_guard' "$2"; then cp "$2" "$D/guard"; exit $?; fi
     grep -q 'table inet vasle' "$2" || exit 1
     printf 'owned\n' >"$D/nft-table"
     ;;
   delete)
+    if [ "$4" = vasle_guard ]; then rm -f "$D/guard"; exit 0; fi
     rm -f "$D/nft-table"
     ;;
   *) exit 1 ;;
@@ -199,6 +211,8 @@ esac
     PATH: `${bin}:${process.env.PATH}`,
     MOCK_ROOT: root,
     V_ENABLED: options.enabled ?? '1',
+    V_STRICT_DNS: options.strictDns ?? '0',
+    V_KILL_SWITCH: options.killSwitch ?? '0',
     V_PROXY_ROUTER: options.proxyRouter ?? '0',
     V_SELECTED_SERVER: options.selectedServer ?? 'server-1',
     V_CONFLICT: options.conflict ?? '0',
@@ -214,7 +228,14 @@ esac
     V_LAN_DEVICE: options.lanDevice ?? 'br-lan',
   };
   const runHelper = (
-    action: 'start' | 'stop' | 'status' | 'reload' | 'reconcile'
+    action:
+      | 'start'
+      | 'stop'
+      | 'status'
+      | 'reload'
+      | 'reconcile'
+      | 'guard'
+      | 'release'
   ) => spawnSync('/bin/sh', [helperPath, action], {env, encoding: 'utf8'});
 
   function prepareXray() {
@@ -632,4 +653,33 @@ test('ordinary LAN interception omits router output rules by default', (t) => {
   assert.equal(start.status, 0, start.stdout + start.stderr);
   const candidate = fs.readFileSync(path.join(h.root, 'candidate.nft'), 'utf8');
   assert.doesNotMatch(candidate, /hook output|iifname "lo"/);
+});
+
+test('strict DNS and kill switch survive Xray cleanup until explicit release', (t) => {
+  const h = harness(t, {strictDns: '1', killSwitch: '1'});
+  h.prepareXray();
+  const start = h.runHelper('start');
+  assert.equal(start.status, 0, start.stderr);
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(h.root, 'candidate.nft'), 'utf8'),
+    /th dport 53 return/
+  );
+  const guard = fs.readFileSync(path.join(h.root, 'guard'), 'utf8');
+  assert.match(guard, /th dport 53 fib daddr type local drop/);
+  assert.match(guard, /iifname != "br-lan" return/);
+  assert.match(guard, /counter drop/);
+  assert.equal(h.runHelper('stop').status, 0);
+  assert.equal(h.runHelper('guard').stdout.trim(), 'armed');
+  assert.equal(h.runHelper('release').status, 0);
+  assert.equal(h.runHelper('guard').stdout.trim(), 'inactive');
+});
+
+test('refuses to modify another owner’s guard table', (t) => {
+  const h = harness(t, {killSwitch: '1'});
+  h.prepareXray();
+  const file = path.join(h.root, 'guard');
+  fs.writeFileSync(file, 'foreign');
+  assert.notEqual(h.runHelper('start').status, 0);
+  assert.notEqual(h.runHelper('release').status, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'foreign');
 });

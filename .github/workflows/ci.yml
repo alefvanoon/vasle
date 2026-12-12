@@ -138,3 +138,5 @@ jobs:
           LD_LIBRARY_PATH="$build_dir:$build_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             "$ucode_bin" -L "$build_dir" -cdynlink=uci,dynlink=luci.sys \
             -o "$RUNNER_TEMP/luci.vasle.uc" root/usr/share/rpcd/ucode/luci.vasle.uc
+          LD_LIBRARY_PATH="$build_dir:$build_dir/lib" UCODE="$ucode_bin" sh tests/provider-runtime.sh
+          LD_LIBRARY_PATH="$build_dir:$build_dir/lib" UCODE="$ucode_bin" sh tests/health-runtime.sh

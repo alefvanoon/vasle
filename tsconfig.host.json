@@ -3,6 +3,8 @@
     "target": "ES2022",
     "module": "NodeNext",
     "strict": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
     "noEmit": true,
     "erasableSyntaxOnly": true,
     "types": [

@@ -161,6 +161,10 @@ function settings() {
 		provider: c.get('vasle', 'main', 'provider') || 'direct',
 		enabled: c.get('vasle', 'main', 'enabled') == '1',
 		autoconnect: c.get('vasle', 'main', 'autoconnect') == '1',
+		strict_dns: c.get('vasle', 'main', 'strict_dns') == '1',
+		kill_switch: c.get('vasle', 'main', 'kill_switch') == '1',
+		monitor: c.get('vasle', 'main', 'monitor') == '1',
+		fallback: c.get('vasle', 'main', 'fallback') || '',
 		proxy_router: c.get('vasle', 'main', 'proxy_router') == '1',
 		refresh_hours: +(c.get('vasle', 'main', 'refresh_hours') || 6),
 		auto_update: c.get('vasle', 'main', 'auto_update') == '1',
@@ -690,6 +694,35 @@ function xrayCustomRoutingRule(source) {
 	return rule;
 }
 
+function protectionRules(cfg) {
+	let rules = [];
+	if (cfg.monitor)
+		push(rules, { type: 'field', inboundTag: [ 'vasle-health' ], outboundTag: 'proxy' });
+	if (cfg.strict_dns)
+		push(rules, { type: 'field', inboundTag: [ 'vasle-transparent' ], network: 'tcp,udp', port: '53', outboundTag: 'proxy' });
+	return rules;
+}
+
+function applyProtection(candidate) {
+	let cfg = settings();
+	let inbounds = filter(candidate.inbounds || [], inbound => inbound.tag != 'vasle-health');
+	if (cfg.monitor)
+		push(inbounds, {
+			tag: 'vasle-health', listen: '127.0.0.1', port: 19091, protocol: 'dokodemo-door',
+			settings: { address: 'connectivitycheck.gstatic.com', port: 443, network: 'tcp' }
+		});
+	candidate.inbounds = inbounds;
+	let reserved = protectionRules({ monitor: true, strict_dns: true });
+	let rules = protectionRules(cfg);
+	for (let rule in candidate.routing?.rules || []) {
+		let encoded = sprintf('%J', rule);
+		if (encoded != sprintf('%J', reserved[0]) && encoded != sprintf('%J', reserved[1]))
+			push(rules, rule);
+	}
+	candidate.routing = candidate.routing || {};
+	candidate.routing.rules = rules;
+}
+
 function applyXrayOptions(candidate, data) {
 	if (!data.xray_baseline?.captured || !data.xray_options)
 		return;
@@ -754,6 +787,8 @@ function publicRouting(routing, data) {
 		if (type(override.index) == 'int' && override.index >= 0 && override.index < length(baseline) && type(override.rule) == 'object')
 			baseline[override.index] = cloneJson(override.rule);
 	let expected = [];
+	for (let rule in protectionRules(settings()))
+		push(expected, { rule, baselineIndex: null });
 	let custom = options.routing?.rules || [];
 	if (!length(custom) && options.routing?.domainStrategy == 'current') {
 		for (let i = 0; i < length(baseline); i++)
@@ -1127,14 +1162,35 @@ function defaultXrayConfig(proxy, data) {
 	return candidate;
 }
 
-function applyCandidate(candidate, forceRestart) {
+function restoreCandidate(previous, backup, routing) {
+	if (!previous) {
+		let stopped = stopTransparentProxy();
+		if (stopped.error)
+			return stopped;
+		if (!unlink(X_CONFIG))
+			return { error: 'Xray stopped, but the failed configuration could not be removed' };
+		return { result: true };
+	}
+	let saved = readfile(backup);
+	if (!saved || sprintf('%J', readJson(backup, null)) != sprintf('%J', previous.config) ||
+	    !atomicWrite(X_CONFIG, saved) || readfile(X_CONFIG) != saved)
+		return { error: 'Configuration recovery failed; inspect the last-good backup before reconnecting' };
+	if (init_action('vasle-xray', 'restart') != 0 || !waitManagedXray())
+		return { error: 'Previous configuration recovered, but Xray readiness could not be verified' };
+	if (routing && (init_action('vasle', 'start') != 0 || !transparentState().active))
+		return { error: 'Previous configuration recovered, but traffic interception could not be verified' };
+	return { result: true };
+}
+
+function applyCandidate(candidate, forceRestart, selection) {
+	applyProtection(candidate);
 	let current = xrayConfig();
 	let networkState = transparentState();
 	if (networkState.partial)
 		return { error: 'Vasle firewall state is inconsistent; restore networking before changing Xray' };
 	if (current == null && access(X_CONFIG, 'r'))
 		return { error: 'The existing Vasle Xray config is invalid or has no unique proxy outbound' };
-	if (current != null && sprintf('%J', current.config) == sprintf('%J', candidate))
+	if (!selection && current != null && sprintf('%J', current.config) == sprintf('%J', candidate))
 		return { result: true, changed: false, restarted: false };
 	let serialized = sprintf('%J', candidate);
 	let candidatePath = '/etc/vasle/xray-candidate.json';
@@ -1163,33 +1219,34 @@ function applyCandidate(candidate, forceRestart) {
 	}
 	if (system(`/bin/mv -f ${shellquote(candidatePath)} ${shellquote(X_CONFIG)}`) != 0) {
 		unlink(candidatePath);
-		if (networkState.active)
-			system('/usr/libexec/vasle/network start >/dev/null 2>&1');
+		if (networkState.active && (init_action('vasle', 'start') != 0 || !transparentState().active))
+			return { error: 'Configuration installation failed and routing recovery could not be verified' };
 		return { error: 'Could not atomically install the Xray config' };
 	}
-	if (shouldRestart && (init_action('vasle-xray', 'restart') != 0 || !waitManagedXray())) {
-		if (hadConfig)
-			system(`/bin/cp -p ${shellquote(backup)} ${shellquote(X_CONFIG)}`);
-		else
-			unlink(X_CONFIG);
-		init_action('vasle-xray', hadConfig ? 'restart' : 'stop');
-		if (networkState.active && hadConfig && waitManagedXray())
-			system('/usr/libexec/vasle/network start >/dev/null 2>&1');
-		return { error: 'Xray failed to restart; the previous config was restored' };
+	let failure = null;
+	let previousId = selection?.data?.selected_server;
+	if (selection) {
+		selection.data.selected_server = selection.id;
+		if (!saveJson(DATA_FILE, selection.data))
+			failure = 'Could not save the selected server';
 	}
-	if (networkState.active && shouldRestart && (init_action('vasle', 'start') != 0 || !transparentState().active)) {
-		if (hadConfig) {
-			system(`/bin/cp -p ${shellquote(backup)} ${shellquote(X_CONFIG)}`);
-			init_action('vasle-xray', 'restart');
-			if (waitManagedXray())
-				system('/usr/libexec/vasle/network start >/dev/null 2>&1');
+	if (!failure && shouldRestart && (init_action('vasle-xray', 'restart') != 0 || !waitManagedXray()))
+		failure = 'Xray failed to restart';
+	else if (!failure && networkState.active && shouldRestart && (init_action('vasle', 'start') != 0 || !transparentState().active))
+		failure = 'Vasle routing failed after the Xray update';
+	if (failure) {
+		if (selection) {
+			selection.data.selected_server = previousId;
+			if (!saveJson(DATA_FILE, selection.data) && loadData().selected_server != previousId) {
+				let stopped = stopTransparentProxy();
+				return { error: failure + '; selection rollback failed. ' +
+					(stopped.error || 'Interception stopped. Re-select a server before starting.') };
+			}
 		}
-		else {
-			init_action('vasle', 'stop');
-			init_action('vasle-xray', 'stop');
-			unlink(X_CONFIG);
-		}
-		return { error: 'Vasle routing failed after the Xray update; the previous config was restored where possible' };
+		let recovery = restoreCandidate(current, backup, networkState.active);
+		if (recovery.error)
+			return { error: failure + '; ' + recovery.error };
+		return { error: failure + (hadConfig ? '; the previous config was restored' : '; the failed initial configuration was removed') };
 	}
 	return { result: true, changed: true, restarted: shouldRestart };
 }
@@ -1203,7 +1260,7 @@ function waitManagedXray() {
 	return false;
 }
 
-function applyOutbound(outbound, data) {
+function applyOutbound(outbound, data, selection) {
 	let current = xrayConfig();
 	if (current == null) {
 		data = data || loadData();
@@ -1212,12 +1269,12 @@ function applyOutbound(outbound, data) {
 			return candidate;
 		if (!saveJson(DATA_FILE, data))
 			return { error: 'Could not save the managed Xray baseline' };
-		return applyCandidate(candidate, true);
+		return applyCandidate(candidate, true, selection);
 	}
 	let candidate = cloneJson(current.config);
 	candidate.outbounds[current.index] = outbound;
 	applyXrayOptions(candidate, data || loadData());
-	return applyCandidate(candidate, true);
+	return applyCandidate(candidate, true, selection);
 }
 
 function saveXrayOptions(request) {
@@ -1261,6 +1318,7 @@ function saveXrayRoutingRule(request) {
 	if (data.xray_baseline?.captured) {
 		let expected = cloneJson(current.config);
 		applyXrayOptions(expected, data);
+		applyProtection(expected);
 		if (sprintf('%J', expected.routing || {}) != sprintf('%J', current.config.routing || {}))
 			return { error: 'Xray routing changed outside Vasle; refresh the page before editing a rule' };
 	}
@@ -1369,16 +1427,34 @@ function runXrayProxy() {
 	return { result: true };
 }
 
-function syncBootProvider(provider) {
-	let enabled = provider != 'direct' && settings().autoconnect;
-	let action = enabled ? 'enable' : 'disable';
-	if (init_action('vasle', action) != 0)
-		return { error: `Could not ${action} Vasle network service for startup` };
-	if (init_action('vasle-xray', action) != 0)
-		return { error: `Could not ${action} managed Xray for startup` };
-	if (armanAvailable() && init_action('arman-vpn', provider == 'firefox' && enabled ? 'enable' : 'disable') != 0)
-		return { error: 'Could not align Firefox VPN startup with the selected provider' };
-	return { result: true };
+function syncBootProvider(provider, requested) {
+	let enabled = provider != 'direct' && (requested == null ? settings().autoconnect : requested);
+	let services = [ 'vasle', 'vasle-xray' ];
+	if (armanAvailable())
+		push(services, 'arman-vpn');
+	let changes = [], failure = null;
+	for (let name in services) {
+		let desired = enabled && (name != 'arman-vpn' || provider == 'firefox');
+		let previous = !!init_enabled(name);
+		if (previous == desired)
+			continue;
+		push(changes, { name, previous });
+		if (init_action(name, desired ? 'enable' : 'disable') != 0 || !!init_enabled(name) != desired) {
+			failure = 'Could not change startup for ' + name;
+			break;
+		}
+	}
+	if (!failure && requested != null && !setSetting('autoconnect', enabled ? '1' : '0'))
+		failure = 'Could not save autostart setting';
+	if (!failure)
+		return { result: true };
+	let restored = true;
+	for (let change in changes) {
+		if (init_action(change.name, change.previous ? 'enable' : 'disable') != 0 ||
+		    !!init_enabled(change.name) != change.previous)
+			restored = false;
+	}
+	return { error: restored ? failure : failure + '; startup recovery incomplete, check service settings' };
 }
 
 function removeNetworkInterception() {
@@ -1400,6 +1476,11 @@ function stopTransparentProxy() {
 	return { result: true };
 }
 
+function releaseProtection() {
+	unlink('/var/run/vasle/health.json');
+	return system('/usr/libexec/vasle/network release >/dev/null 2>&1') == 0;
+}
+
 function stopXrayBeforeSelectionLoss() {
 	let network = transparentState();
 	if (network.partial)
@@ -1411,6 +1492,8 @@ function stopXrayBeforeSelectionLoss() {
 		return stopped;
 	if (!setSetting('provider', 'direct') || !setSetting('started_at', 0) || !setSetting('autoconnect', '0'))
 		return { error: 'Xray was stopped safely, but Vasle could not save direct mode after the selected server was removed' };
+	if (!releaseProtection())
+		return { error: 'Selected server removed but LAN protection could not be released' };
 	return syncBootProvider('direct');
 }
 
@@ -1503,6 +1586,12 @@ function status() {
 	if (publicIP && !match(publicIP, /^[0-9a-fA-F:.]{3,45}$/)) publicIP = null;
 	return {
 		provider: cfg.provider,
+		strict_dns: cfg.strict_dns,
+		kill_switch: cfg.kill_switch,
+		monitor: cfg.monitor,
+		fallback: cfg.fallback,
+		guard: trim(readCommand('/usr/libexec/vasle/network guard 2>/dev/null')),
+		health: cfg.monitor ? readJson('/var/run/vasle/health.json', {}) : {},
 		proxy_router: cfg.proxy_router,
 		autoconnect: cfg.autoconnect,
 		auto_update: cfg.auto_update,
@@ -1681,19 +1770,13 @@ function selectServer(request) {
 		if (item.id == id) server = item;
 	if (!server || !validServer(server))
 		return { error: 'Server not found or invalid' };
-	let previousSelected = data.selected_server;
+	if (settings().provider == 'firefox')
+		return { error: 'Disconnect Firefox VPN before selecting an Xray server' };
 	let outbound = outboundFor(server);
 	if (outbound.error)
 		return outbound;
-	data.selected_server = id;
-	if (!saveJson(DATA_FILE, data)) return { error: 'Could not save selected server state' };
-	let result = applyOutbound(outbound);
-	if (result.error) {
-		data.selected_server = previousSelected;
-		saveJson(DATA_FILE, data);
-		return result;
-	}
-	return { result: true };
+	let selection = data.selected_server == id ? null : { data, id };
+	return applyOutbound(outbound, data, selection);
 }
 
 function addManualServer(request) {
@@ -1717,93 +1800,140 @@ function addManualServer(request) {
 	return saveJson(DATA_FILE, data) ? { result: true } : { error: 'Could not save manual server' };
 }
 
+function saveProviderState(provider, started, autoconnect) {
+	let c = cursor();
+	if (!c.get('vasle', 'main') ||
+	    !c.set('vasle', 'main', 'provider', provider) ||
+	    !c.set('vasle', 'main', 'started_at', sprintf('%d', started)) ||
+	    !c.set('vasle', 'main', 'autoconnect', autoconnect ? '1' : '0') ||
+	    !c.commit('vasle'))
+		return false;
+	let saved = settings();
+	return saved.provider == provider && saved.started_at == started && saved.autoconnect == autoconnect;
+}
+
+function stopFirefoxCore() {
+	if (!armanAvailable() || !serviceRunning('arman-vpn'))
+		return true;
+	armanRequest('POST', '/api/power', { on: false });
+	if (serviceRunning('arman-vpn'))
+		init_action('arman-vpn', 'stop');
+	return !serviceRunning('arman-vpn');
+}
+
+function disconnectProvider() {
+	let wasFirefox = settings().provider == 'firefox';
+	let stopped = stopTransparentProxy();
+	if (stopped.error)
+		return stopped;
+	if (!releaseProtection())
+		return { error: 'Interception stopped but LAN protection could not be released. Retry disconnect.' };
+	// Never reconnect a provider to undo an explicit disconnect.
+	let saved = saveProviderState('direct', 0, false);
+	let boot = syncBootProvider('direct');
+	let coreStopped = !wasFirefox || stopFirefoxCore();
+	if (!saved || boot.error || !coreStopped)
+		return { error: 'Interception is off.' + (saved ? '' : ' Direct mode could not be saved.') +
+			(boot.error ? ' ' + boot.error : '') + (coreStopped ? '' : ' Firefox VPN could not be stopped.') };
+	return { result: true };
+}
+
+function recoverProvider(before, reason) {
+	let stopped = stopTransparentProxy();
+	if (stopped.error)
+		return { error: reason + '; recovery interrupted: ' + stopped.error };
+	let cfg = before.settings;
+	let recovered = before.config != null
+		? atomicWrite(X_CONFIG, before.config) && readfile(X_CONFIG) == before.config
+		: !lstat(X_CONFIG) || unlink(X_CONFIG);
+
+	let saved = saveProviderState(cfg.provider, cfg.started_at, cfg.autoconnect);
+	let boot = syncBootProvider(cfg.provider);
+	let coreReady = true;
+	if (before.firefox && cfg.provider == 'firefox' && before.active) {
+		if (!serviceRunning('arman-vpn'))
+			init_action('arman-vpn', 'start');
+		coreReady = !armanRequest('POST', '/api/power', { on: true }).error;
+	}
+	else if (!before.firefox)
+		coreReady = stopFirefoxCore();
+	if (!recovered)
+		return { error: reason + '; routing is off and the previous configuration could not be recovered; check startup services before reconnecting' };
+	if (!saved || boot.error || !coreReady)
+		return { error: reason + '; provider recovery incomplete, check settings, startup services and Firefox VPN' };
+	if (before.active) {
+		let restored = runXrayProxy();
+		if (restored.error)
+			return { error: reason + '; previous VPN recovery failed: ' + restored.error };
+	}
+	return { error: reason + '; previous provider state restored' };
+}
+
 function setProvider(request) {
 	let provider = request.args?.provider;
 	if (!(provider in [ 'xray', 'direct', 'firefox' ]))
 		return { error: 'Unknown VPN provider' };
+	if (provider == 'direct')
+		return disconnectProvider();
+	let network = transparentState();
+	let cfg = settings();
+	let before = {
+		settings: cfg, active: network.active, config: readfile(X_CONFIG),
+		firefox: serviceRunning('arman-vpn')
+	};
+	if (network.partial || (network.active && !cfg.enabled) ||
+	    network.active != serviceRunning('vasle-xray') ||
+	    (network.active && (cfg.provider == 'direct' || !before.config ||
+	     (cfg.provider == 'firefox' && !before.firefox))) ||
+	    (before.config == null && lstat(X_CONFIG)))
+		return { error: 'Restore consistent service and routing state before switching VPN providers' };
+
+	let outbound = null;
+	let data = loadData();
 	if (provider == 'firefox') {
 		if (!armanAvailable())
 			return { error: 'Firefox VPN is unavailable: install the optional Arman VPN core first' };
+		let core = readJson(ARMAN_CONFIG, null);
+		let parts = split(core?.proxy?.listen || '127.0.0.1:10810', ':');
+		let port = +(parts[length(parts) - 1]);
+		if (length(parts) != 2 || parts[0] != '127.0.0.1' || !match(parts[1], /^[0-9]{1,5}$/) || port < 1 || port > 65535)
+			return { error: 'Arman SOCKS proxy must listen on 127.0.0.1 with a valid port' };
+		outbound = { tag: 'proxy', protocol: 'socks', settings: { servers: [ { address: '127.0.0.1', port } ] } };
+		if (core?.proxy?.username && core?.proxy?.password)
+			outbound.settings.servers[0].users = [ { user: core.proxy.username, pass: core.proxy.password } ];
 		let reply = armanRequest('POST', '/api/power', { on: true });
 		if (reply.error)
 			return reply;
-		let core = readJson(ARMAN_CONFIG, null);
-		let data = loadData();
-		let listen = core?.proxy?.listen || '127.0.0.1:10810';
-		let parts = split(listen, ':');
-		let port = +(parts[length(parts) - 1]);
-		if (length(parts) != 2 || parts[0] != '127.0.0.1' || port < 1 || port > 65535) {
-			armanRequest('POST', '/api/power', { on: false });
-			return { error: 'Arman SOCKS proxy must listen on 127.0.0.1 with a valid port' };
-		}
-		let outbound = { tag: 'proxy', protocol: 'socks', settings: { servers: [ { address: '127.0.0.1', port } ] } };
-		if (core.proxy.username && core.proxy.password)
-			outbound.settings.servers[0].users = [ { user: core.proxy.username, pass: core.proxy.password } ];
-		let applied = applyOutbound(outbound);
-		if (applied.error) {
-			armanRequest('POST', '/api/power', { on: false });
-			return applied;
-		}
-		let started = runXrayProxy();
-		if (started.error) {
-			armanRequest('POST', '/api/power', { on: false });
-			return started;
-		}
-		setSetting('provider', 'firefox');
-		setSetting('started_at', time());
-		let boot = syncBootProvider('firefox');
-		if (boot.error) return boot;
-		return { result: true };
 	}
-	if (provider == 'direct') {
-		let stopped = stopTransparentProxy();
-		if (stopped.error)
-			return stopped;
-		setSetting('provider', 'direct');
-		setSetting('started_at', 0);
-		setSetting('autoconnect', '0');
-		let boot = syncBootProvider('direct');
-		if (boot.error) return boot;
-		if (armanAvailable() && serviceRunning('arman-vpn')) {
-			armanRequest('POST', '/api/power', { on: false });
-			if (serviceRunning('arman-vpn'))
-				init_action('arman-vpn', 'stop');
-			if (serviceRunning('arman-vpn'))
-				return { error: 'Direct mode is active and Vasle routing is off, but the optional Firefox VPN core could not be stopped' };
-		}
-		return { result: true };
+	else {
+		let server = null;
+		for (let item in data.servers) if (item.id == data.selected_server) server = item;
+		if (!server || !validServer(server))
+			return { error: 'Select a valid Xray server before starting Vasle' };
+		outbound = outboundFor(server);
+		if (outbound.error)
+			return outbound;
 	}
-	let data = loadData(), server = null;
-	for (let item in data.servers) if (item.id == data.selected_server) server = item;
-	if (!server || !validServer(server))
-		return { error: 'Select a valid Xray server before starting Vasle' };
-	let targetOutbound = outboundFor(server);
-	if (targetOutbound.error)
-		return targetOutbound;
-	let applied = applyOutbound(targetOutbound, data);
-	if (applied.error) return applied;
+	let applied = applyOutbound(outbound, data);
+	if (applied.error) {
+		let state = transparentState();
+		if (state.partial || state.active != before.active || readfile(X_CONFIG) != before.config ||
+		    serviceRunning('vasle-xray') != before.active)
+			return recoverProvider(before, applied.error);
+		if (provider == 'firefox' && !before.firefox && !stopFirefoxCore())
+			return { error: applied.error + '; Firefox VPN cleanup failed' };
+		return applied;
+	}
 	let started = runXrayProxy();
 	if (started.error)
-		return started;
-	if (armanAvailable() && serviceRunning('arman-vpn')) {
-		armanRequest('POST', '/api/power', { on: false });
-		if (serviceRunning('arman-vpn'))
-			init_action('arman-vpn', 'stop');
-		if (serviceRunning('arman-vpn')) {
-			let stopped = stopTransparentProxy();
-			if (stopped.error)
-				return { error: 'Firefox VPN could not be stopped and Vasle could not remove its Xray routing: ' + stopped.error };
-			setSetting('provider', 'direct');
-			setSetting('started_at', 0);
-			setSetting('autoconnect', '0');
-			syncBootProvider('direct');
-			return { error: 'Firefox VPN could not be stopped; Vasle returned to direct mode and disabled connect-on-boot' };
-		}
-	}
-	setSetting('provider', 'xray');
-	setSetting('started_at', time());
-	let boot = syncBootProvider('xray');
-	if (boot.error) return boot;
+		return recoverProvider(before, started.error);
+	if (!saveProviderState(provider, time(), cfg.autoconnect))
+		return recoverProvider(before, 'Could not save provider settings');
+	let boot = syncBootProvider(provider);
+	if (boot.error)
+		return recoverProvider(before, boot.error);
+	if (provider == 'xray' && cfg.provider == 'firefox' && before.firefox && !stopFirefoxCore())
+		return recoverProvider(before, 'Firefox VPN could not be stopped');
 	return { result: true };
 }
 
@@ -1862,12 +1992,7 @@ function setAutostart(request) {
 		return { error: 'Select an Xray server before enabling connect-on-boot' };
 	if (provider == 'firefox' && !armanAvailable())
 		return { error: 'Arman VPN core is not installed' };
-	let action = enabled ? 'enable' : 'disable';
-	if (init_action('vasle', action) != 0 || init_action('vasle-xray', action) != 0)
-		return { error: `Could not ${action} Vasle services for startup` };
-	if (provider == 'firefox' && init_action('arman-vpn', action) != 0)
-		return { error: `Could not ${action} arman-vpn` };
-	return setSetting('autoconnect', enabled ? '1' : '0') ? { result: true } : { error: 'Could not save autostart setting' };
+	return syncBootProvider(provider, enabled);
 }
 
 function testLatency(request) {
@@ -1909,11 +2034,125 @@ function internetTest() {
 	return { ok: code == 204 || (code >= 200 && code < 400), http_status: code, seconds: elapsed, detail: code ? 'Received an HTTP response' : 'Internet connectivity check failed' };
 }
 
+function saveProtection(options) {
+	let c = cursor();
+	for (let key in [ 'strict_dns', 'kill_switch', 'monitor' ])
+		if (!c.set('vasle', 'main', key, options[key] ? '1' : '0'))
+			return false;
+	return c.set('vasle', 'main', 'fallback', options.fallback) && c.commit('vasle');
+}
+
+function setProtection(request) {
+	let options = request.args;
+	for (let key in [ 'strict_dns', 'kill_switch', 'monitor' ])
+		if (type(options[key]) != 'bool')
+			return { error: 'Invalid protection settings' };
+	let previous = settings();
+	if (previous.provider != 'direct' || previous.enabled || serviceRunning('vasle-xray') ||
+	    transparentState().state != 'inactive')
+		return { error: 'Disconnect Vasle before changing LAN protection or monitoring' };
+	if (type(options.fallback) != 'string')
+		return { error: 'Invalid fallback server' };
+	if (!options.monitor)
+		options.fallback = '';
+	if (length(options.fallback)) {
+		let found = false;
+		for (let server in loadData().servers)
+			if (server.id == options.fallback && validId(server.id) && validServer(server))
+				found = true;
+		if (!found)
+			return { error: 'Choose a valid fallback server' };
+	}
+	if (!releaseProtection() || !saveProtection(options))
+		return { error: 'Could not save LAN protection settings' };
+	if (system('/usr/libexec/vasle/reconcile-cron') != 0) {
+		if (!saveProtection(previous) || system('/usr/libexec/vasle/reconcile-cron') != 0)
+			return { error: 'Could not recover the monitoring schedule. Check cron and Vasle settings.' };
+		return { error: 'Could not update the monitoring schedule. Previous settings restored.' };
+	}
+	return { result: true };
+}
+
+function tunnelHealthy() {
+	if (!serviceRunning('vasle-xray') || !transparentState().active)
+		return false;
+	// Fixed loopback forward with public TLS validation. Never retry directly.
+	let code = readCommand("/usr/bin/curl -q --noproxy '*' --silent --max-time 5 --connect-to connectivitycheck.gstatic.com:443:127.0.0.1:19091 --output /dev/null --write-out '%{http_code}' https://connectivitycheck.gstatic.com/generate_204 2>/dev/null");
+	return trim(code) == '204';
+}
+
+function healthCheck() {
+	let cfg = settings();
+	if (!cfg.monitor || !cfg.enabled || cfg.provider != 'xray')
+		return { result: true };
+	let data = loadData(), id = data.selected_server;
+	if (!validId(id) || !length(filter(data.servers, server => server.id == id && validServer(server))))
+		return { error: 'No valid server for monitoring' };
+	let path = '/var/run/vasle/health.json';
+	let now = time(), state = readJson(path, {});
+	if (state.id != id || state.started != cfg.started_at || state.checked > now)
+		state = { id, started: cfg.started_at, failures: 0, retry: 0 };
+	if (state.checked && now - state.checked < 45)
+		return { result: true };
+	state.checked = now;
+	let healthy = tunnelHealthy();
+	state.failures = healthy ? 0 : state.failures + 1;
+	state.status = healthy ? 'Healthy' : 'Probe failed';
+	if (state.failures >= 3 && now >= state.retry) {
+		state.retry = now + 300;
+		state.failures = 0;
+		state.status = 'Recovery pending';
+		if (!saveJson(path, state))
+			return { error: 'Could not record recovery cooldown' };
+		let routing = transparentState();
+		if (routing.partial)
+			state.status = 'Routing inconsistent. Check diagnostics';
+		else if (!routing.active) {
+			let ready = serviceRunning('vasle-xray') ||
+				(init_action('vasle-xray', 'start') == 0 && waitManagedXray());
+			state.status = ready && init_action('vasle', 'start') == 0 && transparentState().active
+				? 'Routing restarted' : 'Routing recovery failed';
+		}
+		else if (cfg.fallback && cfg.fallback != id) {
+			let switched = selectServer({ args: { id: cfg.fallback } });
+			if (switched.error)
+				state.status = 'Fallback activation failed';
+			else if (tunnelHealthy()) {
+				state.id = cfg.fallback;
+				state.status = 'Fallback verified';
+			}
+			else {
+				let restored = selectServer({ args: { id } });
+				state.status = restored.error ? 'Fallback and rollback failed' : 'Fallback failed. Original server reselected';
+			}
+		}
+		else {
+			state.status = init_action('vasle-xray', 'restart') == 0 && waitManagedXray() &&
+				init_action('vasle', 'start') == 0 && transparentState().active
+				? 'Xray restarted' : 'Restart failed';
+		}
+	}
+	return saveJson(path, state) ? { result: true } : { error: 'Could not record tunnel health' };
+}
+
 function setRouterProxy(request) {
 	let enabled = request.args?.enabled;
 	if (type(enabled) != 'bool')
 		return { error: 'Invalid router traffic setting' };
-	return setSetting('proxy_router', enabled ? '1' : '0') ? { result: true } : { error: 'Could not save router traffic setting' };
+	let previous = settings().proxy_router;
+	let network = transparentState();
+	if (network.partial)
+		return { error: 'Restore stable Vasle routing before changing router traffic' };
+	if (!setSetting('proxy_router', enabled ? '1' : '0'))
+		return { error: 'Could not save router traffic setting' };
+	if (!network.active)
+		return { result: true };
+	if (init_action('vasle', 'reload') == 0 && transparentState().active)
+		return { result: true };
+	if (!setSetting('proxy_router', previous ? '1' : '0') ||
+	    init_action('vasle', 'reload') != 0 || !transparentState().active)
+		return { error: 'Router traffic change failed and routing recovery could not be verified' };
+	return { error: 'Router traffic change failed; previous routing restored' };
 }
 
 function setPublicIp(request) {
@@ -2034,6 +2273,8 @@ const methods = {
 	setProvider: { args: { provider: '' }, call: setProvider },
 	serviceAction: { args: { action: '' }, call: serviceAction },
 	setAutostart: { args: { enabled: true }, call: setAutostart },
+	setProtection: { args: { strict_dns: false, kill_switch: false, monitor: false, fallback: '' }, call: setProtection },
+	healthCheck: { call: healthCheck },
 	setRouterProxy: { args: { enabled: true }, call: setRouterProxy },
 	setPublicIp: { args: { enabled: true }, call: setPublicIp },
 	setAutoUpdate: { args: { enabled: true, hours: 0 }, call: setAutoUpdate },

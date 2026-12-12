@@ -31,6 +31,7 @@
 					"serviceAction",
 					"setAutostart",
 					"setRouterProxy",
+					"setProtection",
 					"setPublicIp",
 					"setAutoUpdate",
 					"testLatency",

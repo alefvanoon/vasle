@@ -1,5 +1,5 @@
 #!/bin/sh
-# Vasle-owned transparent-proxy policy routing. Only the inet vasle table and
+# Vasle-owned transparent-proxy policy routing. Only the inet vasle and vasle_guard tables and
 # exact policy state recorded in network.state are managed here.
 
 set -u
@@ -393,6 +393,74 @@ EOF
 	return 1
 }
 
+# A separate table survives Xray exits, network cleanup and provider switches.
+# Only an explicit disconnect (or removal) releases the LAN policy.
+guard_state() {
+	tables=$(nft list tables 2>/dev/null) || return 1
+	if ! printf '%s\n' "$tables" | grep -qx 'table inet vasle_guard'; then
+		GUARD_STATE=inactive
+		return 0
+	fi
+	rules=$(nft list table inet vasle_guard 2>/dev/null) || return 1
+	case "$rules" in
+		*'comment "vasle-guard-v1"'*) GUARD_STATE=armed ;;
+		*) return 1 ;;
+	esac
+}
+
+release_guard() {
+	guard_state || return 1
+	[ "$GUARD_STATE" = armed ] || return 0
+	nft delete table inet vasle_guard && guard_state && [ "$GUARD_STATE" = inactive ]
+}
+
+guard_rules() {
+	[ "$GUARD_STATE" != armed ] || printf '%s\n' 'delete table inet vasle_guard'
+	cat <<EOF_GUARD
+create table inet vasle_guard {
+	comment "vasle-guard-v1"
+EOF_GUARD
+	if [ "$STRICT_DNS" = 1 ]; then
+		cat <<EOF_DNS
+	chain local_dns {
+		type filter hook prerouting priority -151; policy accept;
+		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 fib daddr type local drop
+		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 ip daddr $BYPASS_IPV4 drop
+		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 ip6 daddr $BYPASS_IPV6 drop
+	}
+EOF_DNS
+	fi
+	cat <<EOF_FORWARD
+	chain lan_forward {
+		type filter hook forward priority -10; policy accept;
+		iifname != "$LAN_IF" return
+EOF_FORWARD
+	if [ "$STRICT_DNS" = 1 ]; then
+		printf '%s\n' '		meta l4proto { tcp, udp } th dport 53 drop'
+	fi
+	if [ "$KILL_SWITCH" = 1 ]; then
+		cat <<EOF_KILL
+		ip daddr $BYPASS_IPV4 return
+		ip6 daddr $BYPASS_IPV6 return
+		counter drop
+EOF_KILL
+	fi
+	printf '%s\n' '	}' '}'
+}
+
+arm_guard() {
+	[ "$STRICT_DNS" = 1 ] || [ "$KILL_SWITCH" = 1 ] || return 0
+	guard_state || return 1
+	guard_file=$(mktemp "$RUN_DIR/.guard.XXXXXX") || return 1
+	if guard_rules >"$guard_file" && nft -c -f "$guard_file" && nft -f "$guard_file"; then
+		rm -f "$guard_file"
+		guard_state && [ "$GUARD_STATE" = armed ]
+		return $?
+	fi
+	rm -f "$guard_file"
+	return 1
+}
+
 router_output_rules() {
 	[ "$PROXY_ROUTER" = 1 ] || return 0
 	cat <<EOF
@@ -431,6 +499,8 @@ write_nft_rules() {
 	fi
 	mark=$(mark_hex "$MARK")
 	router_output=$(router_output_rules) && router_prerouting=$(router_prerouting_rules) || return 1
+	dns_rule="iifname \"$LAN_IF\" meta l4proto { tcp, udp } th dport 53 return"
+	[ "$STRICT_DNS" != 1 ] || dns_rule=
 	if ! cat >>"$NFT_FILE" <<EOF
 table inet vasle {
 	comment "vasle-managed-v1"
@@ -438,7 +508,7 @@ table inet vasle {
 		type filter hook prerouting priority mangle; policy accept;
 $router_prerouting
 		iifname "$LAN_IF" fib daddr type local return
-		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 return
+		$dns_rule
 		iifname "$LAN_IF" ip daddr $BYPASS_IPV4 return
 		iifname "$LAN_IF" ip6 daddr $BYPASS_IPV6 return
 		iifname "$LAN_IF" meta l4proto tcp tproxy to :$NFT_PORT meta mark set (meta mark | $mark) accept
@@ -656,6 +726,12 @@ start_network() {
 		stop_owned || true
 		return 1
 	}
+	arm_guard || {
+		rm -f "$NFT_FILE"
+		fail "could not install the requested LAN protection rules"
+		stop_owned || true
+		return 1
+	}
 	nft -f "$NFT_FILE" >/dev/null 2>&1 || {
 		rm -f "$NFT_FILE"
 		NFT_FILE=
@@ -665,7 +741,11 @@ start_network() {
 	}
 	rm -f "$NFT_FILE"
 	NFT_FILE=
-	say "transparent proxy is active on the configured LAN interface; TCP/UDP port 53 bypasses interception and DNS leak protection is unsupported"
+	if [ "$STRICT_DNS" = 1 ]; then
+		say "LAN public DNS interception is active"
+	else
+		say "TCP/UDP port 53 bypasses interception and DNS leak protection is unsupported"
+	fi
 	return 0
 }
 
@@ -856,6 +936,12 @@ network_status() {
 		emit_status unhealthy 1
 		return $?
 	fi
+	if [ "$(uci_value strict_dns)" = 1 ] || [ "$(uci_value kill_switch)" = 1 ]; then
+		if ! guard_state || [ "$GUARD_STATE" != armed ]; then
+			emit_status unhealthy 1
+			return 1
+		fi
+	fi
 	if ! table_is_owned; then
 		emit_status unhealthy 1
 		return $?
@@ -998,6 +1084,8 @@ detect_lan_interface() {
 
 load_policy() {
 	PROXY_ROUTER=$(uci_value proxy_router)
+	STRICT_DNS=$(uci_value strict_dns)
+	KILL_SWITCH=$(uci_value kill_switch)
 	MARK=$(uci_value fwmark)
 	[ -n "$MARK" ] || MARK=$DEFAULT_MARK
 	ROUTE_TABLE=$(uci_value routing_table)
@@ -1040,6 +1128,16 @@ load_policy() {
 }
 
 case "${1:-}" in
+	guard)
+		guard_state || { echo unknown; exit 1; }
+		echo "$GUARD_STATE"
+		exit 0
+		;;
+	release)
+		trap 'lock_release; exit 1' HUP INT TERM
+		lock_acquire || exit 1
+		release_guard
+		;;
 	status)
 		[ "$#" -eq 1 ] || { printf '%s\n' unhealthy; exit 1; }
 		network_status
@@ -1055,17 +1153,8 @@ case "${1:-}" in
 		lock_acquire || { trap - HUP INT TERM; exit 1; }
 		stop_owned
 		;;
-	status)
-		trap 'lock_release; exit 1' HUP INT TERM
-		lock_acquire || { trap - HUP INT TERM; exit 1; }
-		if table_exists && table_is_owned; then
-			say "owned nft table is present; TCP/UDP port 53 bypasses interception and DNS leak protection is unsupported"
-		else
-			say "transparent proxy is inactive"
-		fi
-		;;
 	*)
-		say "usage: network {start|stop|reload|reconcile|status}" >&2
+		say "usage: network {start|stop|reload|reconcile|status|guard|release}" >&2
 		exit 2
 		;;
 esac

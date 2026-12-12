@@ -13,6 +13,12 @@ export interface RouterStatus {
   uptime_seconds?: number;
   autoconnect?: boolean;
   proxy_router?: boolean;
+  kill_switch?: boolean;
+  strict_dns?: boolean;
+  monitor?: boolean;
+  fallback?: string;
+  guard?: string;
+  health?: {status?: string; checked?: number; failures?: number};
   public_ip?: string | null;
   public_ip_enabled?: boolean;
   auto_update?: boolean;
@@ -151,6 +157,15 @@ type RpcMethods = {
   setProvider: [[provider: Provider], RpcResult];
   serviceAction: [[action: 'restart'], RpcResult];
   setAutostart: [[enabled: boolean], RpcResult];
+  setProtection: [
+    [
+      strictDns: boolean,
+      killSwitch: boolean,
+      monitor: boolean,
+      fallback: string,
+    ],
+    RpcResult,
+  ];
   setRouterProxy: [[enabled: boolean], RpcResult];
   setPublicIp: [[enabled: boolean], RpcResult];
   setAutoUpdate: [[enabled: boolean, hours: number], RpcResult];
@@ -215,6 +230,13 @@ export function createApi(rpc: LuCIRpc) {
     setProvider: call('setProvider', 'provider'),
     serviceAction: call('serviceAction', 'action'),
     setAutostart: call('setAutostart', 'enabled'),
+    setProtection: call(
+      'setProtection',
+      'strict_dns',
+      'kill_switch',
+      'monitor',
+      'fallback'
+    ),
     setRouterProxy: call('setRouterProxy', 'enabled'),
     setPublicIp: call('setPublicIp', 'enabled'),
     setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),

@@ -1,0 +1,2 @@
+# Add rows only after isolated installation and resource verification.
+# OpenWrt-release target/subtarget package-architecture min_free_kb min_mem_kb

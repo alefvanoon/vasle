@@ -1,65 +1,76 @@
-# Vasle
+# Vasle _(luci-app-vasle)_
 
-Vasle is being developed as a lightweight Xray VPN manager for OpenWrt, with a native LuCI interface, subscription and server management, DNS/routing controls, and safe service lifecycle management.
+A LuCI application for managing Xray profiles, subscriptions, and traffic routing on OpenWrt.
 
-> **Release status: engineering prerelease.** No OpenWrt target is supported yet, and the clean-router install/connect/update flows are not verified. Do not install this checkout on a production router.
+Vasle is an engineering prerelease. It ships as the `luci-app-vasle` OpenWrt package. The checkout name `openwrt-vpn-dashboard` dates from before the application was named Vasle.
 
-## Installation
+## Table of Contents
 
-A public, versioned installer command is planned to look like this:
+- [Security](#security)
+- [Background](#background)
+- [Install](#install)
+  - [Dependencies](#dependencies)
+- [Usage](#usage)
+  - [CLI](#cli)
+- [Compatibility](#compatibility)
+- [Updating and Recovery](#updating-and-recovery)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Security
+
+Use an isolated OpenWrt environment for testing. Keep subscription URLs, server credentials, private keys, router backups, and unredacted logs out of commits, test fixtures, and CI artifacts. Public distribution requires a review of repository history and release artifacts. See the [security policy](SECURITY.md) for reporting guidance.
+
+## Background
+
+Vasle brings VLESS and VMess profiles, subscription refresh, favorites, latency checks, and Xray DNS and routing settings into LuCI. It validates its own Xray configuration before activation and manages a dedicated Xray service, nftables table, and policy routes. See the [architecture and ownership guide](docs/architecture.md) and the [optional Firefox VPN integration](docs/firefox-vpn.md).
+
+## Install
+
+A public installer release is pending a compatible signed package and publisher configuration. To build a development package from this checkout, link the Vasle package recipe under the matching OpenWrt SDK’s `package/` directory. Run the package build from the checkout root.
 
 ```sh
-wget -O /tmp/vasle-install.sh https://raw.githubusercontent.com/OWNER/vasle/main/install.sh && sh /tmp/vasle-install.sh
+make package OPENWRT_BUILDROOT=/path/to/openwrt-sdk
 ```
 
-`OWNER` is intentionally a placeholder. The repository owner and public release source must be confirmed before this command can work. The current development checkout is not ready for deployment. See [compatibility](docs/compatibility.md) for the actual verification status.
+Use the resulting package for isolated testing. See the [installation guide](docs/installation.md) for installer prerequisites and the [release process](docs/releasing.md) for GitHub Actions builds and publication requirements.
 
-## Current code baseline
+### Dependencies
 
-The current tree includes VLESS/VMess link and Base64 subscription parsing, server selection/favorites, latency checks, Xray DNS/routing editors, diagnostics, and an optional Arman VPN adapter. The LuCI provider lifecycle now generates a Vasle-owned `/etc/vasle/xray.json`, validates it with Xray, starts a supervised `vasle-xray` service, and activates the dedicated `inet vasle` firewall/policy-routing helper only after a selected server is ready. Package-managed Xray Core is used as a dependency; external Xray configuration and services are not adopted or overwritten.
+Vasle depends on LuCI, rpcd, firewall4/nftables, Xray Core, and the nftables TProxy and FIB kernel modules. The router’s package manager installs these dependencies from compatible configured feeds when they are available.
 
-This remains an engineering prerelease. The root installer and standard package recipe exist, but there is no configured publisher/release source or release-signing setup, no successful OpenWrt SDK build, and no OpenWrt runtime or hardware verification. Vasle application and Xray software updaters, import/restore/repair, and tested rollback are not implemented. The CLI reports those missing operations instead of pretending they work. The managed network helper bypasses LAN DNS port 53; DNS leak protection, router-originated interception, and multiple LAN interfaces are not provided. Do not install this checkout on a production router.
+## Usage
 
-The Firefox VPN adapter is optional and is not included in the clean-install path. Its current upstream requirements and security limitations are described in [Firefox VPN integration](docs/firefox-vpn.md).
+Open **LuCI → Services → Vasle**, add a subscription or server, select a profile, and connect. Traffic interception starts only after a valid profile is selected and Vasle is enabled. Router-originated TCP and UDP can opt in under **Settings → Router traffic**. Port 53 DNS bypasses interception by default. While disconnected, use **Settings → LAN protection and recovery** to opt into strict LAN DNS, the LAN kill switch or Xray monitoring and failover. Strict DNS requires public DNS addresses configured on clients. See the [networking guide](docs/networking.md) for routing and DNS behavior.
 
-## Updating and removing
+### CLI
 
-The Settings page does not yet update Vasle or Xray Core. Subscription refresh is a separate feature. The CLI has `vasle backup` and `vasle uninstall`; uninstall preserves Vasle data by default, while the explicit `--purge` option deletes it. Neither package removal nor archive recovery has been tested on OpenWrt. See [updates](docs/updates.md) and [backup/recovery](docs/recovery.md).
+Run these commands on an isolated OpenWrt system with Vasle installed.
 
-## Documentation
-
-- [Installation status and pinned versions](docs/installation.md)
-- [Architecture and ownership](docs/architecture.md)
-- [Networking and DNS limitations](docs/networking.md)
-- [Compatibility matrix](docs/compatibility.md)
-- [Development and testing](docs/development.md)
+```sh
+vasle status
+vasle doctor
+```
 
 ## Compatibility
 
-No OpenWrt release, package manager, CPU architecture, or device is currently declared supported for Vasle. OpenWrt 25.12 is the intended first target; the application package and runtime have not been verified there. See the [compatibility matrix](docs/compatibility.md); do not infer support from Xray's upstream binaries or from historical router checks of the predecessor.
+OpenWrt 25.12 with APK is the first target. The build workflow also defines experimental IPK builds for OpenWrt 24.10 and 23.05. Vasle’s application package is architecture-independent. Installation still depends on Xray and kernel modules for the router’s OpenWrt target. See the [compatibility matrix](docs/compatibility.md) and [release checklist](RELEASE_CHECKLIST.md) for verified coverage.
 
-OpenWrt 25.12 uses `apk`; OpenWrt 24.10 reached end of life in September 2026. See the [OpenWrt 25.12 release announcement](https://lists.openwrt.org/pipermail/openwrt-announce/2026-March/000081.html) and [OpenWrt security support notice](https://lists.openwrt.org/pipermail/openwrt-announce/2026-December/000091.html).
+## Updating and Recovery
 
-## Development checks
-
-The host-side regression suite is:
-
-```sh
-node --test tests/*.test.js
-```
-
-The CI workflow is configured for JavaScript and shell syntax checks, ShellCheck, a pinned Ucode compiler, and a pinned Gitleaks scan of the checked-out source tree with findings redacted. It does not scan Git history or ignored local files; the history still requires separate privacy remediation. The workflow has not run on GitHub in this workspace. These checks do not validate live rpcd/Ucode APIs, procd service lifecycle, apk/opkg installation, Xray configuration on a router, DNS, firewall4/nftables, or real network recovery. Those checks require an isolated OpenWrt environment; physical device and WAN testing are still required before a stable release.
-
-See [development and testing](docs/development.md) for setup and current test limits. No router integration test should use a personal production router.
-
-## Security and privacy
-
-Never commit a subscription URL, server UUID, password, token, private key, router backup, or unredacted log. Subscription URLs and Xray profiles are secrets. The repository history and release artifacts must be reviewed before any public release. See [SECURITY.md](SECURITY.md) for reporting guidance and the current support status.
-
-## Licensing
-
-A compatible open-source license has not yet been granted in this repository. The proposed license is documented in [the licensing decision](docs/licensing.md); a rights holder must approve it before public redistribution.
+Subscription refresh is available in LuCI. Application and Xray Core updates remain pending. The CLI provides `vasle backup` and `vasle uninstall`. Uninstall preserves Vasle data by default. See [updates](docs/updates.md) and [recovery](docs/recovery.md).
 
 ## Contributing
 
-Contributions are welcome after the project has a confirmed license and a safe public repository. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for the local workflow and network-safety constraints. See [CHANGELOG.md](CHANGELOG.md) for work in progress.
+Send development questions to the project maintainer through the existing private collaboration channel. Local contributions are welcome. Public pull requests are pending licensing and repository publication approval. Follow the [contribution guide](CONTRIBUTING.md) and [repository instructions](AGENTS.md). Use Node.js 22.13 or newer in the 22.x series and npm for the host checks.
+
+```sh
+npm ci --ignore-scripts
+make check
+```
+
+See the [development guide](docs/development.md) for test coverage and the [changelog](CHANGELOG.md) for project changes.
+
+## License
+
+`UNLICENSED`. The rights holder and license grant are pending confirmation. See the [licensing decision](docs/licensing.md).

@@ -1,0 +1,70 @@
+#!/bin/sh
+# Exercise production probe decisions without network access or service changes.
+set -eu
+{
+cat <<'UCODE'
+let cfg = { monitor: true, enabled: true, provider: 'xray', fallback: 'backup', started_at: 10, strict_dns: true };
+let selected = 'first', stored = {}, probes = [], attempts = 0, clock = 1000, active = true;
+function settings() { return cfg; }
+function loadData() { return {selected_server: selected, servers: [{id: selected}]}; }
+function validId(id) { return !!id; }
+function validServer(server) { return true; }
+function readJson(path, fallback) { return stored; }
+function saveJson(path, state) { stored = state; return true; }
+function serviceRunning(name) { return active; }
+function transparentState() { return { active, partial: false }; }
+function readCommand(command) {
+	assert(index(command, '--connect-to connectivitycheck.gstatic.com:443:127.0.0.1:19091') >= 0);
+	return shift(probes) || '';
+}
+function selectServer(request) { attempts++; selected = request.args.id; return {result: true}; }
+function init_action(service, action) { attempts++; active = true; return 0; }
+function waitManagedXray() { return true; }
+UCODE
+sed -n '/^function protectionRules(/,/^function applyXrayOptions(/ { /^function applyXrayOptions(/!p; }' root/usr/share/rpcd/ucode/luci.vasle.uc
+sed -n '/^function tunnelHealthy(/,/^function setRouterProxy(/ { /^function setRouterProxy(/!p; }' root/usr/share/rpcd/ucode/luci.vasle.uc | sed 's/let now = time()/let now = clock/'
+cat <<'UCODE'
+let candidate = { inbounds: [{tag:'vasle-transparent'}], routing: {rules:[{outboundTag:'direct'}]} };
+applyProtection(candidate);
+applyProtection(candidate);
+assert(length(candidate.inbounds) == 2 && candidate.inbounds[1].listen == '127.0.0.1');
+assert(length(candidate.routing.rules) == 3 && candidate.routing.rules[1].port == '53');
+assert(candidate.routing.rules[1].outboundTag == 'proxy');
+cfg.monitor = false;
+cfg.strict_dns = false;
+applyProtection(candidate);
+assert(length(candidate.inbounds) == 1 && length(candidate.routing.rules) == 1);
+healthCheck();
+assert(!stored.checked);
+cfg.monitor = true;
+function tick() { clock += 60; assert(healthCheck().result); }
+tick();
+healthCheck();
+assert(stored.failures == 1);
+probes = ['204'];
+tick();
+assert(stored.failures == 0);
+tick(); tick();
+assert(attempts == 0);
+tick();
+assert(attempts == 2 && selected == 'first');
+tick(); tick(); tick(); tick();
+assert(attempts == 2);
+probes = ['503', '204'];
+tick();
+assert(attempts == 3 && selected == 'backup' && stored.status == 'Fallback verified');
+tick(); tick(); tick();
+assert(attempts == 3);
+tick(); tick();
+assert(attempts == 5 && stored.status == 'Xray restarted');
+active = false;
+clock += 300;
+tick(); tick(); tick();
+assert(active && stored.status == 'Routing restarted');
+cfg.enabled = false;
+let last = stored.checked;
+tick();
+assert(last == stored.checked);
+print('Protection and health scenarios passed\n');
+UCODE
+} | "${UCODE:-ucode}" -

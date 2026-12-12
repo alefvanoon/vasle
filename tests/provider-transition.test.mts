@@ -9,34 +9,34 @@ const source = fs.readFileSync(
 
 test('Xray activation requires a valid selected server and never falls back to a stale outbound', () => {
   const start = source.indexOf(
-    'let data = loadData(), server = null;',
+    'let server = null;',
     source.indexOf('function setProvider')
   );
-  const end = source.indexOf("setSetting('provider', 'xray')", start);
+  const end = source.indexOf('function serviceAction(', start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const branch = source.slice(start, end);
   assert.match(branch, /if \(!server \|\| !validServer\(server\)\)/);
-  assert.match(branch, /let targetOutbound = outboundFor\(server\)/);
+  assert.match(branch, /outbound = outboundFor\(server\)/);
   assert.doesNotMatch(branch, /data\.original_outbound/);
 });
 
 test('Xray switch stages the selected profile before disabling the Firefox provider', () => {
   const start = source.indexOf(
-    'let data = loadData(), server = null;',
+    'let server = null;',
     source.indexOf('function setProvider')
   );
-  const end = source.indexOf("setSetting('provider', 'xray')", start);
+  const end = source.indexOf('function serviceAction(', start);
   const branch = source.slice(start, end);
   assert.ok(
-    branch.indexOf('applyOutbound(targetOutbound, data)') <
+    branch.indexOf('applyOutbound(outbound, data)') <
       branch.indexOf('runXrayProxy()')
   );
   assert.ok(
     branch.indexOf('runXrayProxy()') <
-      branch.indexOf("armanRequest('POST', '/api/power', { on: false })")
+      branch.lastIndexOf('before.firefox && !stopFirefoxCore()')
   );
-  assert.match(branch, /could not remove its Xray routing/);
+  assert.match(branch, /recoverProvider.*boot.error/);
 });
 
 test('transparent proxy status delegates to the network helper health check', () => {
@@ -138,4 +138,26 @@ test('server-list changes stop on unknown routing state rather than treating it 
     /if \(network\.partial\)[\s\S]*selected server was left unchanged/
   );
   assert.match(fn, /network\.state == 'inactive'/);
+});
+
+test('boot changes track previous service flags and verify recovery', () => {
+  const sync = source.slice(
+    source.indexOf('function syncBootProvider('),
+    source.indexOf('function removeNetworkInterception(')
+  );
+  assert.ok(sync.includes('let previous = !!init_enabled(name)'));
+  assert.ok(sync.includes('!!init_enabled(change.name) != change.previous'));
+  assert.ok(source.includes('return syncBootProvider(provider, enabled)'));
+});
+
+test('router traffic changes reload only active routing and check rollback', () => {
+  const change = source.slice(
+    source.indexOf('function setRouterProxy('),
+    source.indexOf('function setPublicIp(')
+  );
+  assert.ok(change.includes('if (network.partial)'));
+  assert.ok(change.includes('if (!network.active)'));
+  assert.ok(change.includes("setSetting('proxy_router', previous"));
+  assert.equal(change.split("init_action('vasle', 'reload')").length, 3);
+  assert.ok(change.includes('!transparentState().active'));
 });

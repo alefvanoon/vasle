@@ -1,13 +1,15 @@
 {
   "devDependencies": {
     "@types/node": "22.19.1",
+    "eslint": "10.17.0",
     "prettier": "3.6.2",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0"
   },
   "private": true,
   "scripts": {
     "build": "tsc && node --experimental-strip-types tools/build-luci.mts",
-    "lint": "prettier --check frontend tests tools",
+    "lint": "prettier --check frontend tests tools eslint.config.mjs && eslint frontend tests tools --max-warnings=0",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.host.json",
     "check:frontend": "npm run lint && tsc -p tsconfig.host.json && tsc && node --experimental-strip-types tools/build-luci.mts --check"
   },

@@ -355,6 +355,19 @@ basescript=$initscript
     'readiness stays until the runner exits'
   );
 
+  for (const action of ['shutdown', 'restart']) {
+    const file = path.join(root, action + '.log');
+    const result = spawnSync('sh', [rc, init, action], {
+      env: {...env, MOCK_NETWORK_EXIT: '0', MOCK_INIT_LOG: file},
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const calls = await readFile(file, 'utf8');
+    assert.match(calls, /^kill\n/);
+    assert.doesNotMatch(calls, /disabled|commit/);
+    assert.equal(calls.includes('instance\n'), action === 'restart');
+  }
+
   const startResult = spawnSync('sh', [rc, init, 'start'], {
     env: {
       ...env,

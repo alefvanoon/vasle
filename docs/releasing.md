@@ -2,6 +2,12 @@
 
 Vasle is a release candidate. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
 
+## Installer metadata
+
+Add one whitespace-separated row to `package/release-targets.txt` per tested device profile. Record the exact OpenWrt release, target/subtarget, package architecture, minimum writable KiB and minimum available RAM in KiB. Only use measured limits. The list starts empty. Development builds still produce packages, while drafts require at least one profile per matrix entry.
+
+The workflow generates a manifest and checksum for each matching row. Before publication, sign each opkg manifest with the approved usign key and attach its detached `.txt.sig` file. APK packages must be signed for the router's trusted keyring before generating checksums and manifests.
+
 ## Development builds
 
 Run **OpenWrt packages** manually on the intended commit. With **Create a GitHub draft release** disabled, the workflow uploads development packages and SHA-256 files as GitHub Actions artifacts.

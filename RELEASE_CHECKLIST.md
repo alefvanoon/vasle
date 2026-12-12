@@ -50,7 +50,10 @@ Do not mark an item complete without evidence. Distinguish host tests from isola
 - [ ] Vasle-owned procd services recover after boot, firewall reload, and network interface restart.
 - [ ] Network status distinguishes active/inactive/transitional/unhealthy state; host tests cover ownership checks, but helper behavior on a target kernel remains unverified.
 - [ ] Managed Xray shutdown refuses procd instance deletion until network cleanup succeeds; host harness covers this behavior, but the custom rc.common/procd wrapper must be tested on supported OpenWrt targets.
-- [ ] The procd startup race is addressed in code by retrying network activation after Xray readiness; actual router reboot/autoconnect remains unverified.
+- [x] OpenWrt 25.12.6 x86-64 offline VM preserved startup preferences across two boots and a failed restart. Manual stop cleared the enabled flag.
+- [x] Offline x86-64 VM installed and replaced the LAN guard, retained it during network cleanup, removed it on release, and routed a loopback probe through Xray.
+- [ ] Verify strict LAN DNS and the kill switch with client traffic, including DNS to private resolvers, crash, offload, rollback and explicit disconnect.
+- [ ] Verify that Xray reconnects and routing activates after reboot with a valid selected server.
 - [ ] TCP and UDP behavior is verified, including IPv4 and IPv6 limits.
 - [ ] Firewall/PBR marks, route tables, DNS, endpoint bypass, local traffic, and loop prevention are isolated and collision-safe.
 - [ ] Vasle remains disabled for traffic interception until a valid server exists and the user enables it.

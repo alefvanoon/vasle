@@ -28,7 +28,7 @@ test('clean Xray config generation includes a protected TCP/UDP transparent inbo
 
 test('candidate configs are validated before install and the previous config is retained for recovery', () => {
   const apply = source.match(
-    /function applyCandidate\(candidate, forceRestart\) \{[\s\S]*?\n\}/
+    /function applyCandidate\(candidate, forceRestart, selection\) \{[\s\S]*?\n\}/
   )?.[0];
   assert.ok(apply, 'candidate application method exists');
   assert.ok(apply.indexOf('run -test -c') < apply.indexOf('/bin/mv -f'));
@@ -38,9 +38,53 @@ test('candidate configs are validated before install and the previous config is 
 
 test('Xray binary discovery uses Ucode access() boolean semantics', () => {
   const apply = source.match(
-    /function applyCandidate\(candidate, forceRestart\) \{[\s\S]*?\n\}/
+    /function applyCandidate\(candidate, forceRestart, selection\) \{[\s\S]*?\n\}/
   )?.[0];
   assert.ok(apply, 'candidate application method exists');
   assert.match(apply, /access\('\/usr\/bin\/xray', 'x'\) \?/);
   assert.doesNotMatch(apply, /access\([^\n]+\)\s*==\s*0/);
+});
+
+test('rollback verifies file, readiness and routing before claiming success', () => {
+  const restore = source.slice(
+    source.indexOf('function restoreCandidate('),
+    source.indexOf('function applyCandidate(')
+  );
+  assert.ok(
+    restore.includes(
+      '!atomicWrite(X_CONFIG, saved) || readfile(X_CONFIG) != saved'
+    )
+  );
+  assert.ok(
+    restore.includes(
+      "init_action('vasle-xray', 'restart') != 0 || !waitManagedXray()"
+    )
+  );
+  assert.ok(
+    restore.includes(
+      "init_action('vasle', 'start') != 0 || !transparentState().active"
+    )
+  );
+  assert.ok(source.includes('if (recovery.error)'));
+});
+
+test('selection changes only after validating the old readiness and new candidate', () => {
+  const stage = source.slice(
+    source.indexOf('function applyCandidate('),
+    source.indexOf('function waitManagedXray(')
+  );
+  const change = stage.indexOf('selection.data.selected_server = selection.id');
+  assert.ok(change > stage.indexOf('transparentState()'));
+  assert.ok(change > stage.indexOf('run -test'));
+  assert.ok(change > stage.indexOf('/bin/mv -f'));
+  assert.ok(change < stage.indexOf("init_action('vasle-xray', 'restart')"));
+  assert.ok(
+    stage.indexOf('selection.data.selected_server = previousId') <
+      stage.indexOf('restoreCandidate(current')
+  );
+  const select = source.slice(
+    source.indexOf('function selectServer('),
+    source.indexOf('function addManualServer(')
+  );
+  assert.ok(!select.includes('saveJson'));
 });

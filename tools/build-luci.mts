@@ -43,6 +43,8 @@ await output(
 await output(
   'view/vasle',
   ['view', 'rpc', 'ui', 'poll', 'vasle.profile as profile'],
-  (await compiled('rpc')) + (await compiled('view')),
-  'exports.createView({view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)})'
+  (await compiled('components')) +
+    (await compiled('rpc')) +
+    (await compiled('view')),
+  'exports.createView({components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)})'
 );

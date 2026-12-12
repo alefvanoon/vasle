@@ -11,12 +11,15 @@ const source = fs.readFileSync(
 const calls: Array<{method: string; args: unknown[]}> = [];
 const vlessLink =
   'vless://11111111-2222-4333-8444-555555555555@example.com:443?type=tcp#Smoke';
+let statusUnavailable = false;
 let saveResponse: {result: boolean} | number = {result: true};
 
 function rpcStub(options: {method: string}) {
   return (...args: unknown[]) => {
     calls.push({method: options.method, args});
     switch (options.method) {
+      case 'status':
+        return Promise.resolve(statusUnavailable ? {} : {provider: 'direct'});
       case 'saveSubscription':
         return Promise.resolve(saveResponse);
       case 'refreshSubscription':
@@ -55,6 +58,7 @@ interface TestView {
   editSubscription: Subscription | null;
   status: RouterStatus;
   tab: string;
+  statusBadge?: {textContent: string};
   draw(): void;
   refreshStatus(): Promise<void>;
   refreshAll(): Promise<void>;
@@ -139,6 +143,39 @@ function newView() {
   instance.refreshAll = () => Promise.resolve();
   return instance;
 }
+
+test('polling preserves editable panels and avoids reloading server data', async () => {
+  const instance = newView();
+  let draws = 0;
+  instance.draw = () => {
+    draws++;
+  };
+  const start = calls.length;
+  for (const tab of ['Settings', 'Subscriptions', 'Xray Servers']) {
+    instance.tab = tab;
+    await instance.refreshStatus();
+  }
+  assert.equal(draws, 0);
+  assert.equal(calls.length - start, 3);
+  instance.tab = 'Overview';
+  await instance.refreshStatus();
+  assert.equal(draws, 1);
+});
+
+test('polling marks stale status until a valid response arrives', async () => {
+  const instance = newView();
+  instance.tab = 'Settings';
+  instance.statusBadge = {textContent: 'xray'};
+  statusUnavailable = true;
+  try {
+    await instance.refreshStatus();
+    assert.match(instance.statusBadge.textContent, /unavailable/);
+  } finally {
+    statusUnavailable = false;
+  }
+  await instance.refreshStatus();
+  assert.equal(instance.statusBadge.textContent, 'direct');
+});
 
 function fill(control: MockElement | null, value: string) {
   assert.ok(control);

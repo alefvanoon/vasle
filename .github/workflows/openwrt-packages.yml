@@ -80,6 +80,7 @@ jobs:
       - name: Build architecture-independent package
         env:
           OPENWRT_VERSION: ${{ matrix.openwrt }}
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
           PACKAGE_FORMAT: ${{ matrix.format }}
           SDK_ARCHIVE: ${{ matrix.sdk }}
           SDK_SHA256: ${{ matrix.sha256 }}
@@ -105,10 +106,12 @@ jobs:
           make -C "$source" package OPENWRT_BUILDROOT="$sdk"
           mapfile -d '' -t packages < <(find bin -type f -name "luci-app-vasle*.$PACKAGE_FORMAT" -print0)
           test "${#packages[@]}" -eq 1
-          asset="openwrt-$OPENWRT_VERSION-${packages[0]##*/}"
-          cp "${packages[0]}" "$output/$asset"
-          cd "$output"
-          sha256sum "$asset" > "$asset.sha256"
+          package="$sdk/${packages[0]}"
+          cd "$GITHUB_WORKSPACE"
+          sh tools/release-assets.sh "$OPENWRT_VERSION" "$package" "$output" package/release-targets.txt
+          if [[ "$DRAFT_RELEASE" == true ]]; then
+            compgen -G "$output/vasle-manifest-*.txt" > /dev/null
+          fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

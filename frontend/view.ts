@@ -1,6 +1,6 @@
+import type {Attributes, CreateElement, createComponents} from './components';
 import type {ManualProfile, ServerProfile} from './profile';
 import type {
-  ActiveRoutingRule,
   createApi,
   ExistingRoutingRule,
   FirefoxLocations,
@@ -12,20 +12,6 @@ import type {
   Subscription,
   XrayOptions,
 } from './rpc';
-
-type Child = Node | string;
-type Attributes<Element extends HTMLElement = HTMLElement> = Record<
-  string,
-  unknown
-> & {
-  change?: (event: {target: Element}) => void;
-  input?: (event: {target: Element}) => void;
-};
-type CreateElement = <Tag extends keyof HTMLElementTagNameMap>(
-  tag: Tag,
-  attrs: Record<string, unknown>,
-  children: Child[]
-) => HTMLElementTagNameMap[Tag];
 
 type LoadValues = [RouterStatus, RouterData, FirefoxStatus, FirefoxLocations];
 type Api = ReturnType<typeof createApi>;
@@ -47,6 +33,9 @@ interface ViewState {
   tab: Tab;
   editSubscription: Subscription | null;
   root: HTMLDivElement;
+  statusBadge?: HTMLElement;
+  lastRefresh?: string;
+  statusWarning?: string;
   signInId?: string | null;
   signInStatus?: SignInStatus;
   subscriptionDraft?: {name: string; url: string; feed: string};
@@ -97,6 +86,7 @@ interface Dependencies {
     normalizeManual(value: ManualProfile): ServerProfile;
   };
   element: CreateElement;
+  components: typeof createComponents;
   resource: (name: string) => string;
   api: Api;
 }
@@ -108,161 +98,21 @@ export function createView({
   poll,
   profile,
   element,
+  components,
   resource,
   api,
 }: Dependencies) {
-  function node<Tag extends keyof HTMLElementTagNameMap>(
-    tag: Tag,
-    attrs?: Attributes<HTMLElementTagNameMap[Tag]>,
-    children?: Child[]
-  ) {
-    return element(tag, attrs || {}, children || []);
-  }
-
-  function text(
-    tag: keyof HTMLElementTagNameMap,
-    value: unknown,
-    cls?: string
-  ) {
-    return node(tag, cls ? {class: cls} : {}, [
-      value == null ? '' : String(value),
-    ]);
-  }
-
-  function button(
-    label: string,
-    fn: () => unknown,
-    cls?: string,
-    attrs?: Attributes
-  ) {
-    return node(
-      'button',
-      Object.assign(
-        {class: 'cbi-button ' + (cls || ''), click: fn, type: 'button'},
-        attrs || {}
-      ),
-      [label]
-    );
-  }
-
-  function input(
-    placeholder: string,
-    value?: string,
-    type?: string,
-    attrs?: Attributes<HTMLInputElement>
-  ) {
-    return node(
-      'input',
-      Object.assign(
-        {
-          class: 'vpn-input',
-          placeholder: placeholder,
-          value: value || '',
-          type: type || 'text',
-        },
-        attrs || {}
-      )
-    );
-  }
-
-  function select(
-    options: string[][],
-    value: string,
-    attrs?: Attributes<HTMLSelectElement>
-  ) {
-    return node(
-      'select',
-      Object.assign(
-        {class: 'vpn-input', 'aria-label': 'Select value'},
-        attrs || {}
-      ),
-      options.map((option) => {
-        const optionAttrs: {value: string; selected?: boolean} = {
-          value: option[0],
-        };
-        if (option[0] === value) {
-          optionAttrs.selected = true;
-        }
-        return node('option', optionAttrs, [option[1]]);
-      })
-    );
-  }
-
-  function field(label: string, control: HTMLElement) {
-    return node('label', {class: 'vpn-field'}, [text('span', label), control]);
-  }
-
-  function card(title: string, body: Child[], extra?: HTMLElement) {
-    return node('section', {class: 'vpn-card'}, [
-      node('div', {class: 'vpn-card-head'}, [text('h3', title), extra || '']),
-      node('div', {class: 'vpn-card-body'}, body || []),
-    ]);
-  }
-
-  function routingValue(value: unknown): string {
-    if (Array.isArray(value)) {
-      return value
-        .map((item) => {
-          return typeof item === 'string' ? item : JSON.stringify(item);
-        })
-        .join(', ');
-    }
-    return typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
-  }
-
-  function activeRoutingRule(
-    rule: ActiveRoutingRule,
-    index: number,
-    action: HTMLElement,
-    editor: HTMLElement | null
-  ) {
-    const target =
-      rule.outboundTag ||
-      (rule.balancerTag
-        ? 'balancer: ' + rule.balancerTag
-        : 'no outbound target');
-    const fields = [
-      ['Domains', rule.domain],
-      ['IP ranges', rule.ip],
-      ['Ports', rule.port],
-      ['Network', rule.network],
-      ['Protocols', rule.protocol],
-      ['Inbound', rule.inboundTag],
-      ['Source', rule.source],
-      ['Users', rule.user],
-      ['Attributes', rule.attrs],
-    ].filter((entry) => {
-      return entry[1] != null && routingValue(entry[1]) !== '';
-    });
-
-    return node('section', {class: 'vpn-active-rule'}, [
-      node('div', {class: 'vpn-active-rule-head'}, [
-        node('strong', {}, [
-          'Rule ' + (index + 1),
-          rule.protected ? ' · Protected' : '',
-        ]),
-        node('div', {class: 'vpn-active-rule-tools'}, [
-          text('span', '→ ' + target, 'vpn-active-rule-target'),
-          action || '',
-        ]),
-      ]),
-      fields.length
-        ? node(
-            'div',
-            {class: 'vpn-active-rule-matches'},
-            fields.map((entry) => {
-              return text(
-                'span',
-                entry[0] + ': ' + routingValue(entry[1]),
-                'vpn-active-rule-match'
-              );
-            })
-          )
-        : text('p', 'Matches all traffic', 'vpn-muted'),
-      editor || '',
-    ]);
-  }
-
+  const {
+    node,
+    text,
+    button,
+    input,
+    select,
+    field,
+    card,
+    routingValue,
+    activeRoutingRule,
+  } = components(element);
   function notify(message: string, type?: string) {
     ui.addNotification(null, text('p', message), type || 'info');
   }
@@ -318,6 +168,9 @@ export function createView({
         });
         document.head.appendChild(style);
       }
+      if (values[0]?.provider)
+        this.lastRefresh = new Date().toLocaleTimeString();
+      else this.statusWarning = 'Status unavailable';
       this.status = values[0] || {};
       this.data = values[1] || {subscriptions: [], servers: []};
       this.firefox = values[2] || {};
@@ -335,10 +188,17 @@ export function createView({
 
     refreshStatus() {
       const self = this;
-      return Promise.all([api.status(), api.data()])
-        .then((values) => {
-          self.status = values[0] || {};
-          self.data = values[1] || self.data;
+      return api
+        .status()
+        .then((status) => {
+          if (!status?.provider) throw new Error('Missing provider');
+          self.statusWarning = undefined;
+          self.status = status;
+          if (status.selected?.id)
+            self.data.selected_server = status.selected.id;
+          self.lastRefresh = new Date().toLocaleTimeString();
+          if (self.statusBadge)
+            self.statusBadge.textContent = status.provider || 'direct';
           if (self.tab === 'Firefox VPN') {
             return Promise.all([
               api.firefoxStatus(),
@@ -352,12 +212,19 @@ export function createView({
               if (fx[2]) {
                 self.signInStatus = fx[2];
               }
-              self.draw();
+              if (self.tab === 'Firefox VPN') self.draw();
             });
           }
-          self.draw();
+          if (self.tab === 'Overview') self.draw();
+          return;
         })
-        .catch(() => {});
+        .catch(() => {
+          self.statusWarning = self.lastRefresh
+            ? 'Status unavailable. Last update ' + self.lastRefresh
+            : 'Status unavailable';
+          if (self.statusBadge)
+            self.statusBadge.textContent = self.statusWarning;
+        });
     },
 
     refreshAll() {
@@ -369,6 +236,10 @@ export function createView({
         api.firefoxLocations(),
       ]).then((v) => {
         self.status = v[0] || {};
+        if (self.status.provider) {
+          self.statusWarning = undefined;
+          self.lastRefresh = new Date().toLocaleTimeString();
+        }
         self.data = v[1] || self.data;
         self.firefox = v[2] || {};
         self.locations = v[3] || self.locations;
@@ -409,6 +280,11 @@ export function createView({
         'Settings',
         'Logs & Diagnostics',
       ];
+      this.statusBadge = text(
+        'span',
+        this.statusWarning || this.status.provider || 'Status unavailable',
+        'vpn-provider-pill'
+      );
       const heading = node('header', {class: 'vpn-header'}, [
         node('div', {}, [
           text('h2', 'Vasle'),
@@ -418,7 +294,7 @@ export function createView({
             'vpn-muted'
           ),
         ]),
-        text('span', this.status.provider || 'direct', 'vpn-provider-pill'),
+        this.statusBadge,
       ]);
       const tabs = node(
         'nav',
@@ -491,9 +367,11 @@ export function createView({
               'div',
               online
                 ? 'Connected'
-                : s.provider === 'direct'
-                  ? 'Direct Internet'
-                  : 'Not connected',
+                : s.guard === 'armed'
+                  ? 'LAN protection armed'
+                  : s.provider === 'direct'
+                    ? 'Direct Internet'
+                    : 'Not connected',
               'vpn-hero-status'
             ),
             text(
@@ -523,7 +401,7 @@ export function createView({
           'cbi-button-negative'
         ),
         button('Restart Xray', () => {
-          self.perform(api.serviceAction('restart'), 'Xray restarted');
+          void self.perform(api.serviceAction('restart'), 'Xray restarted');
         }),
       ]);
       const statusGrid = node('div', {class: 'vpn-stat-grid'}, [
@@ -539,12 +417,39 @@ export function createView({
           'Transparent proxy',
           s.transparent_proxy?.running ? 'Running' : 'Stopped'
         ),
+        this.statCard(
+          'LAN protection',
+          s.guard === 'armed'
+            ? 'Armed'
+            : s.guard === 'inactive'
+              ? 'Off'
+              : 'Unknown'
+        ),
+        this.statCard(
+          'Tunnel health',
+          !s.monitor
+            ? 'Disabled'
+            : s.provider !== 'xray'
+              ? 'Idle'
+              : s.health?.checked
+                ? Date.now() / 1000 - s.health.checked > 150
+                  ? 'Check overdue'
+                  : s.health.status || 'Unknown'
+                : 'Waiting for first check'
+        ),
         this.statCard('WAN download', this.formatBytes(stats.download)),
         this.statCard('WAN upload', this.formatBytes(stats.upload)),
       ]);
       const quick = card('Quick controls', [
         connection,
         actions,
+        s.guard === 'armed' && proxyState !== 'active'
+          ? text(
+              'p',
+              'LAN protection is still armed while routing is unavailable. Disconnect to release the rules and allow direct traffic.',
+              'alert-message'
+            )
+          : '',
         proxyState === 'unhealthy'
           ? text(
               'p',
@@ -568,7 +473,7 @@ export function createView({
             s.autoconnect ? '1' : '0',
             {
               change: (ev) => {
-                self.perform(
+                void self.perform(
                   api.setAutostart(ev.target.value === '1'),
                   'Startup connection setting saved'
                 );
@@ -612,7 +517,7 @@ export function createView({
       ) {
         return;
       }
-      this.perform(
+      void this.perform(
         api.setProvider(provider),
         provider === 'direct'
           ? 'Direct Internet selected'
@@ -769,7 +674,7 @@ export function createView({
             'Delete',
             () => {
               if (confirm('Delete this subscription and its servers?')) {
-                self.perform(
+                void self.perform(
                   api.deleteSubscription(sub.id),
                   'Subscription deleted'
                 );
@@ -835,7 +740,7 @@ export function createView({
 
     updateSubscription(sub) {
       const self = this;
-      this.perform(
+      void this.perform(
         api
           .refreshSubscription(sub.id)
           .then((result) => {
@@ -927,13 +832,13 @@ export function createView({
                 selected ? '' : 'cbi-button-action'
               ),
               button(server.favorite ? '★' : '☆', () => {
-                self.perform(
+                void self.perform(
                   api.setFavorite(server.id, !server.favorite),
                   'Favorite updated'
                 );
               }),
               button('Test', () => {
-                self.perform(
+                void self.perform(
                   api.testLatency(server.id),
                   'Latency test finished'
                 );
@@ -988,9 +893,14 @@ export function createView({
         function next() {
           if (!queue.length) {
             if (!active) {
-              self.refreshAll().then(() => {
-                notify('Tested ' + finished + ' servers', 'info');
-              });
+              self
+                .refreshAll()
+                .then(() => {
+                  notify('Tested ' + finished + ' servers', 'info');
+                })
+                .catch(() =>
+                  notify('Could not refresh server results', 'error')
+                );
             }
             return;
           }
@@ -1099,7 +1009,7 @@ export function createView({
       ) {
         return;
       }
-      connect();
+      void connect();
     },
 
     renderManualServerCard() {
@@ -1172,7 +1082,10 @@ export function createView({
                 path: path.value,
                 serviceName: serviceName.value,
               });
-              self.perform(api.addManualServer(server), 'Manual server saved');
+              void self.perform(
+                api.addManualServer(server),
+                'Manual server saved'
+              );
             } catch (error) {
               notify(
                 error instanceof Error ? error.message : String(error),
@@ -1258,7 +1171,10 @@ export function createView({
               'cbi-button-action'
             ),
             button('Disconnect Firefox VPN', () => {
-              self.perform(api.firefoxPower(false), 'Firefox VPN disconnected');
+              void self.perform(
+                api.firefoxPower(false),
+                'Firefox VPN disconnected'
+              );
             }),
           ])
         );
@@ -1266,7 +1182,7 @@ export function createView({
       body.push(field('Country / location', location));
       body.push(
         button('Select location', () => {
-          self.perform(
+          void self.perform(
             api.firefoxSelectLocation(location.value),
             'Firefox VPN location updated'
           );
@@ -1300,7 +1216,7 @@ export function createView({
                         'info'
                       );
                     }
-                    self.refreshAll();
+                    return self.refreshAll();
                   })
                   .catch((e) => {
                     password.value = '';
@@ -1339,7 +1255,7 @@ export function createView({
             this.signInStatus.step !== 'done' &&
             this.signInStatus.step !== 'failed'
               ? button('Submit response', () => {
-                  self.perform(
+                  void self.perform(
                     api.firefoxSignInAnswer(signInId, answer.value),
                     'Verification response submitted'
                   );
@@ -1375,6 +1291,27 @@ export function createView({
           ['1', 'Enabled'],
         ],
         s.autoconnect ? '1' : '0'
+      );
+      const toggle = (enabled?: boolean) =>
+        select(
+          [
+            ['0', 'Disabled'],
+            ['1', 'Enabled'],
+          ],
+          enabled ? '1' : '0'
+        );
+      const strictDns = toggle(s.strict_dns);
+      const killSwitch = toggle(s.kill_switch);
+      const monitor = toggle(s.monitor);
+      const fallback = select(
+        [
+          ['', 'Restart only'],
+          ...(this.data.servers || []).map((server) => [
+            server.id,
+            server.name,
+          ]),
+        ],
+        s.fallback || ''
       );
       const routerProxy = select(
         [
@@ -1426,7 +1363,7 @@ export function createView({
           ),
           field('Connect provider on router startup', auto),
           button('Save startup setting', () => {
-            self.perform(
+            void self.perform(
               api.setAutostart(auto.value === '1'),
               'Startup setting saved'
             );
@@ -1437,17 +1374,62 @@ export function createView({
             'vpn-muted'
           ),
         ]),
+        card('LAN protection and recovery', [
+          text(
+            'p',
+            'Disconnect before changing these settings. Protection starts when Vasle activates routing and ends on explicit disconnect.',
+            'vpn-muted'
+          ),
+          field('LAN kill switch', killSwitch),
+          text(
+            'p',
+            'Blocks direct forwarding to public addresses from the configured LAN, including during Xray failures. Router traffic, private destinations and traffic before activation are outside its scope.',
+            'vpn-muted'
+          ),
+          field('Strict LAN DNS', strictDns),
+          text(
+            'p',
+            'Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.',
+            'vpn-muted'
+          ),
+          field('Monitor Xray and recover', monitor),
+          text(
+            'p',
+            'Checks connectivitycheck.gstatic.com over the proxy every minute. After three failures Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.',
+            'vpn-muted'
+          ),
+          field('Fallback server', fallback),
+          button('Save protection settings', () => {
+            if (
+              strictDns.value === '1' &&
+              !s.strict_dns &&
+              !confirm(
+                'Clients using the router for DNS will lose name resolution. Have you configured public DNS on your clients?'
+              )
+            )
+              return;
+            void self.perform(
+              api.setProtection(
+                strictDns.value === '1',
+                killSwitch.value === '1',
+                monitor.value === '1',
+                fallback.value
+              ),
+              'Protection settings saved'
+            );
+          }),
+        ]),
         card('Router traffic', [
           field('Route router traffic through Xray', routerProxy),
-          button('Save router traffic setting', () => {
-            self.perform(
+          button('Save & apply router traffic', () => {
+            void self.perform(
               api.setRouterProxy(routerProxy.value === '1'),
-              'Router traffic setting saved. Restart Vasle to apply it.'
+              'Router traffic setting saved.'
             );
           }),
           text(
             'p',
-            'Applies when Vasle starts or reloads. Proxies outbound TCP and UDP from the router. Local traffic, DNS on port 53, and replies to incoming connections stay direct.',
+            'Applies immediately when connected or at the next connection. Proxies outbound TCP and UDP from the router. Local traffic, DNS on port 53, and replies to incoming connections stay direct.',
             'vpn-muted'
           ),
         ]),
@@ -1462,7 +1444,7 @@ export function createView({
             ) {
               return;
             }
-            self.perform(
+            void self.perform(
               api.setPublicIp(publicIp.value === '1'),
               'Public IP setting saved'
             );
@@ -1477,7 +1459,7 @@ export function createView({
           field('Refresh subscriptions automatically', autoUpdate),
           field('Subscription refresh interval', updateHours),
           button('Save subscription schedule', () => {
-            self.perform(
+            void self.perform(
               api.setAutoUpdate(
                 autoUpdate.value === '1',
                 Number(updateHours.value)
@@ -1787,7 +1769,7 @@ export function createView({
           },
         };
         self.xrayOptionsDraft = null;
-        self.perform(
+        void self.perform(
           api.saveXrayOptions(options),
           'Existing Xray DNS and routing restored'
         );
@@ -2045,10 +2027,13 @@ export function createView({
         ]),
         card('Redacted service logs', [
           button('Load logs', () => {
-            api.logs().then((result) => {
-              self.logResult = result;
-              self.draw();
-            });
+            api
+              .logs()
+              .then((result) => {
+                self.logResult = result;
+                self.draw();
+              })
+              .catch(() => notify('Could not load service logs', 'error'));
           }),
           button(
             'Clear system log buffer',
@@ -2058,7 +2043,7 @@ export function createView({
                   'This clears the shared system log buffer for all services. Continue?'
                 )
               ) {
-                self.perform(api.clearLogs(), 'System log buffer cleared');
+                void self.perform(api.clearLogs(), 'System log buffer cleared');
               }
             },
             'cbi-button-negative'

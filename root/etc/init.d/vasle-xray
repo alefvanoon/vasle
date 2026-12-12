@@ -50,7 +50,8 @@ start_service() {
 }
 
 stop_service() {
-	if ! /sbin/uci -q set vasle.main.enabled=0 || ! /sbin/uci commit vasle; then
+	if [ "${preserve_enabled:-0}" != 1 ] &&
+		{ ! /sbin/uci -q set vasle.main.enabled=0 || ! /sbin/uci commit vasle; }; then
 		logger -t vasle-xray "could not disable Vasle before stopping Xray"
 		return 1
 	fi
@@ -89,20 +90,20 @@ stop() {
 	fi
 }
 
+# rc.common otherwise calls stop on shutdown, persisting a disconnect.
+shutdown() {
+	local preserve_enabled=1
+	stop
+}
+
 restart() {
-	was_enabled=$(/sbin/uci -q get vasle.main.enabled 2>/dev/null)
+	local preserve_enabled=1
 	trap '' TERM
 	if ! stop "$@"; then
 		trap - TERM
 		return 1
 	fi
 	trap - TERM
-	if [ "$was_enabled" = 1 ]; then
-		/sbin/uci -q set vasle.main.enabled=1 && /sbin/uci commit vasle || {
-			logger -t vasle-xray "Xray stopped safely, but the service could not be re-enabled for restart"
-			return 1
-		}
-	fi
 	start "$@"
 }
 

@@ -6,6 +6,7 @@ CRON=/etc/crontabs/root
 MARKER='# vasle subscription refresh'
 TMP=$(mktemp /etc/crontabs/.root.vasle.XXXXXX)
 trap 'rm -f "$TMP"' EXIT HUP INT TERM
+MONITOR=$(uci -q get vasle.main.monitor || echo 0)
 HOURS=$(uci -q get vasle.main.refresh_hours || echo 6)
 ENABLED=$(uci -q get vasle.main.auto_update || echo 0)
 
@@ -27,6 +28,7 @@ if [ -f "$CRON" ]; then
 			pending = ""
 			pending_marker = ""
 		}
+		if ($0 ~ /# vasle tunnel health$/ && $0 ~ /luci[.]vasle healthCheck /) next
 		if (is_refresh($0, "vasle") && $0 ~ /# vasle subscription refresh$/) next
 		if (is_refresh($0, "vpn_manager") && $0 ~ /# vpn-manager subscription refresh$/) next
 		if (is_refresh($0, "vasle")) { pending = $0; pending_marker = "# vasle subscription refresh"; next }
@@ -37,6 +39,10 @@ if [ -f "$CRON" ]; then
 	' "$CRON" >"$TMP"
 else
 	: >"$TMP"
+fi
+
+if [ "$MONITOR" = 1 ]; then
+	printf "%s\n" "* * * * * /usr/bin/ubus -t 60 call luci.vasle healthCheck '{}' >/dev/null 2>&1 # vasle tunnel health" >>"$TMP"
 fi
 
 if [ "$ENABLED" = 1 ]; then

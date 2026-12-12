@@ -48,6 +48,7 @@ case "$${1:-}" in
 	*) echo 'Vasle: refusing package removal because the package manager action is unknown.' >&2; exit 1 ;;
 esac
 /etc/init.d/vasle stop >/dev/null 2>&1 || { echo 'Vasle: could not safely remove owned network state; package removal was stopped.' >&2; exit 1; }
+/usr/libexec/vasle/network release >/dev/null 2>&1 || exit 1
 /etc/init.d/vasle-xray stop >/dev/null 2>&1 || { echo 'Vasle: could not safely stop managed Xray; package removal was stopped.' >&2; exit 1; }
 exit 0
 endef
@@ -136,6 +137,7 @@ if [ "$${1:-}" = remove ]; then
 				pending = ""
 				pending_marker = ""
 			}
+			if ($$0 ~ /# vasle tunnel health$$/ && $$0 ~ /luci[.]vasle healthCheck /) next
 			if (is_refresh($$0, "vasle") && $$0 ~ /# vasle subscription refresh$$/) next
 			if (is_refresh($$0, "vpn_manager") && $$0 ~ /# vpn-manager subscription refresh$$/) next
 			if (is_refresh($$0, "vasle")) { pending = $$0; pending_marker = "# vasle subscription refresh"; next }

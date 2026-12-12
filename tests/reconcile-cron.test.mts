@@ -15,7 +15,7 @@ const packageRecipe = fs.readFileSync(
   'utf8'
 );
 
-function runReconcile(enabled: boolean) {
+function runReconcile(enabled: boolean, monitor = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vasle-cron-test-'));
   const cronDir = path.join(root, 'etc/crontabs');
   const mockBin = path.join(root, 'bin');
@@ -31,6 +31,7 @@ function runReconcile(enabled: boolean) {
       "15 */6 * * * /usr/bin/ubus call luci.vasle refreshAll '{}' >/dev/null 2>&1",
       '# vasle subscription refresh',
       "0 2 * * * /usr/bin/ubus call luci.vasle refreshAll '{}' >/dev/null 2>&1",
+      "* * * * * /usr/bin/ubus -t 60 call luci.vasle healthCheck '{}' >/dev/null 2>&1 # vasle tunnel health",
       '0 1 * * * /usr/bin/example-job',
       '',
     ].join('\n')
@@ -38,7 +39,7 @@ function runReconcile(enabled: boolean) {
   const uci = path.join(mockBin, 'uci');
   fs.writeFileSync(
     uci,
-    '#!/bin/sh\ncase "$3" in\n  vasle.main.refresh_hours) echo 3 ;;\n  vasle.main.auto_update) echo "$MOCK_AUTO_UPDATE" ;;\n  *) exit 1 ;;\nesac\n',
+    '#!/bin/sh\ncase "$3" in\n  vasle.main.monitor) echo "$MOCK_MONITOR" ;;\n  vasle.main.refresh_hours) echo 3 ;;\n  vasle.main.auto_update) echo "$MOCK_AUTO_UPDATE" ;;\n  *) exit 1 ;;\nesac\n',
     {mode: 0o700}
   );
   fs.chmodSync(uci, 0o700);
@@ -55,6 +56,7 @@ function runReconcile(enabled: boolean) {
     env: {
       ...process.env,
       PATH: `${mockBin}:/usr/bin:/bin`,
+      MOCK_MONITOR: monitor ? '1' : '0',
       MOCK_AUTO_UPDATE: enabled ? '1' : '0',
     },
   });
@@ -82,6 +84,7 @@ function runPackagePostrm() {
       '# vpn-manager subscription refresh',
       "0 5 * * * /usr/bin/ubus call luci.vpn_manager refreshAll '{}' >/dev/null 2>&1",
       "0 2 * * * /usr/bin/ubus call luci.vasle refreshAll '{}' >/dev/null 2>&1",
+      "* * * * * /usr/bin/ubus -t 60 call luci.vasle healthCheck '{}' >/dev/null 2>&1 # vasle tunnel health",
       '0 1 * * * /usr/bin/example-job',
       '',
     ].join('\n')
@@ -198,4 +201,13 @@ test('package uninstall preserves untagged refresh commands and removes only gen
     /0 2 \* \* \* \/usr\/bin\/ubus call luci\.vasle refreshAll/
   );
   assert.match(finalCron, /0 1 \* \* \* \/usr\/bin\/example-job/);
+});
+
+test('tunnel monitoring has one independent, removable cron job', () => {
+  const enabled = runReconcile(false, true);
+  assert.equal(enabled.result.status, 0);
+  assert.equal(enabled.finalCron.split('# vasle tunnel health').length, 2);
+  assert.ok(enabled.finalCron.includes('call luci.vasle healthCheck'));
+  assert.ok(!runReconcile(true).finalCron.includes('healthCheck'));
+  assert.ok(!runPackagePostrm().finalCron.includes('healthCheck'));
 });
