@@ -2,10 +2,13 @@
 
 NODE ?= node
 OPENWRT_BUILDROOT ?=
+RUNNER_TEST := tests/vasle-xray-service.test.mts
 
 test:
 	$(NODE) --experimental-strip-types tools/build-rpc.mts --check
-	$(NODE) --experimental-strip-types --test tests/*.test.mts
+	$(NODE) --experimental-strip-types --test $(filter-out $(RUNNER_TEST),$(wildcard tests/*.test.mts))
+	# Keep real child-process shutdown deadlines independent of other fixtures.
+	$(NODE) --experimental-strip-types --test $(RUNNER_TEST)
 
 syntax:
 	find htdocs -type f -name '*.js' -print0 | xargs -0 -r -n1 $(NODE) --check

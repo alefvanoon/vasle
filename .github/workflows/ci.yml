@@ -27,9 +27,7 @@ jobs:
           package-manager-cache: false
 
       - name: Run host regression tests
-        run: |
-          node --experimental-strip-types tools/build-rpc.mts --check
-          node --experimental-strip-types --test tests/*.test.mts
+        run: make test
 
       - name: Install pinned Gitleaks
         shell: bash
@@ -140,3 +138,5 @@ jobs:
           LD_LIBRARY_PATH="$build_dir:$build_dir/lib" UCODE="$ucode_bin" sh tests/provider-runtime.sh
           LD_LIBRARY_PATH="$build_dir:$build_dir/lib" UCODE="$ucode_bin" sh tests/health-runtime.sh
           LD_LIBRARY_PATH="$build_dir:$build_dir/lib" UCODE="$ucode_bin" sh tests/refresh-runtime.sh
+          LD_LIBRARY_PATH="$build_dir:$build_dir/lib" UCODE="$ucode_bin" UCODE_LIB="$build_dir" sh tests/operation-runtime.sh
+          LD_LIBRARY_PATH="$build_dir:$build_dir/lib" UCODE="$ucode_bin" UCODE_LIB="$build_dir" sh tests/backup-runtime.sh

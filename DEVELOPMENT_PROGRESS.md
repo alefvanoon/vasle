@@ -130,6 +130,12 @@ Split storage, validation, subscriptions, provider transitions, recovery and rel
 
 The offline guest reproduced an APK removal error with the opkg action check. The APK build now selects removal in the two deinstall hooks. `sh tools/openwrt-smoke.sh IMAGE.gz APK_DIRECTORY SDK_APK` passed both boots with disposable signed fixture APKs. SDK defaults, release dependencies, interrupted transactions and IPKs remain unverified. Host tests passed 135/135 after updating the cron fixture to expand Make syntax. LuCI filters by subscription, favorite and transport and limits bulk ping and lowest-ping selection to visible rows.
 
+### Exclusive operations and backup structure
+
+The offline `sh tools/openwrt-smoke.sh IMAGE.gz APK_DIRECTORY SDK_APK` passed both boots, including the signed fixture, lock contention, interruption and CLI backup check. Host `sh tests/operation-runtime.sh` and `sh tests/backup-runtime.sh` with UCODE and UCODE_LIB pointing to the local build passed. `sh tools/check-history.sh` found no restricted paths in local reachable history. This does not resolve historical exposure or publisher decisions.
+
+One parallel run timed out during Xray cleanup (134/135). `node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mts` passed 135/135. `make syntax frontend` passed. The default test target now runs the runner file separately with the same deadlines. `make check` passed 121 general and 14 runner tests plus syntax, lint, types and asset verification. Contention remains a possible cause of the earlier timeout.
+
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.

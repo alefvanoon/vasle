@@ -11,20 +11,23 @@
 ## 2. Architecture
 
 - [x] Separate session-specific tunnel verification from routing and process status.
-- [ ] Extract storage, validation, subscriptions, provider transitions and recovery into Ucode modules one at a time. Exercise the packaged RPC plugin after each extraction.
-- [ ] Separate LuCI page rendering from actions. Standardize RPC errors and serialize conflicting service operations. Test competing requests and interruption.
+- [x] Assemble the RPC plugin from ordered source files and test exclusive service changes under contention and interruption.
+- [ ] Exercise the assembled plugin through real rpcd with LuCI dependencies installed. Verify storage, validation, subscriptions, provider transitions and recovery in the packaged environment.
+- [ ] Separate remaining LuCI rendering from actions and standardize errors beyond service changes.
 
 ## 3. User experience
 
 - [x] Display current subscription refresh counts after reopening LuCI. Expose only aggregate counts in status.
 - [x] Distinguish active routing, fresh verification and failed probes on Overview.
-- [ ] Complete mobile and RTL layouts, localization, diagnostics and server filtering. Verify keyboard navigation and preserved form drafts during polling.
+- [ ] Finish localization and verify mobile, RTL and keyboard navigation in a browser including form drafts during polling.
 - [x] Restore cancellation controls for ongoing jobs and display final counts after reload.
+- [x] Filter by subscription, favorite and transport, scope bulk operations to visible results and display diagnostic service states.
 
 ## 4. Advanced functionality
 
 - [x] Try a second independent HTTPS destination before counting a failed probe round.
 - [ ] Verify public HTTPS through an isolated test tunnel. Exercise loss of either endpoint and both together before adding ranked fallback servers.
-- [ ] Validate archive paths before restore, stage settings, validate Xray and test rollback after injected failures.
+- [x] Validate raw backup paths and archive structure without extracting files.
+- [ ] Stage settings, validate content and Xray, and test restore rollback after injected failures.
 - [ ] Share signed installation and rollback between CLI and LuCI. Keep app updates, Xray updates and subscriptions independent.
 - [ ] Add per-tunnel traffic measurements and policy controls with isolated egress tests. Label WAN totals separately.
