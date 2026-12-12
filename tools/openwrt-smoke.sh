@@ -3,6 +3,7 @@
 set -eu
 image=${1:?Pass the compressed OpenWrt 25.12.6 generic ext4 x86-64 image}
 packages=${2:?Pass the directory containing packages.adb and coreutils and Xray APKs}
+packages=$(realpath "$packages")
 hash=f8538784d0288b4133a99ac2a68443e4922ffde6343e80df56a5882364b9d499
 umask 077
 work=$(mktemp -d)
@@ -22,6 +23,10 @@ tar -cf "$work/source.tar" tests/fixtures/openwrt-service.sh tests/health-runtim
 	root/usr/share/rpcd/ucode/luci.vasle.uc root/etc/init.d/vasle-xray root/etc/config/vasle root/usr/libexec/vasle/network \
 	-C "$work" postinst prerm \
 	-C "$packages" coreutils-9.9-r2.apk coreutils-stat-9.9-r2.apk packages.adb xray-core-26.11.9-r1.apk
+
+if [ -n "${3:-}" ]; then
+	sh tools/fixture-apk.sh "$work" "$(realpath "$3")"
+fi
 
 # Reuse only this temporary disk between boots to check persistent UCI state.
 for phase in prepare verify; do

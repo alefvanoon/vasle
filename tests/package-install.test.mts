@@ -108,6 +108,15 @@ all: ;
     assert.equal(generated.status, 0, generated.stderr);
     const result = spawnSync('sh', ['-n', file], {encoding: 'utf8'});
     assert.equal(result.status, 0, `${hook}: ${result.stderr}`);
+    if (hook === 'prerm' || hook === 'postrm') {
+      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /^set -- remove$/m);
+      const apk = spawnSync('make', ['CONFIG_USE_APK=y'], {
+        cwd: directory,
+        encoding: 'utf8',
+      });
+      assert.equal(apk.status, 0, apk.stderr);
+      assert.match(fs.readFileSync(file, 'utf8'), /^set -- remove$/m);
+    }
     if (hook === 'postinst') {
       const script = fs.readFileSync(file, 'utf8');
       const decision = script.match(

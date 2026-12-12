@@ -6,6 +6,24 @@ ubus -t 25 wait_for service
 case "$1" in
 	prepare)
 		apk --no-network --repositories-file /dev/null -X /tmp/packages.adb add coreutils-stat xray-core
+		if [ -f /tmp/fixture1.apk ]; then
+			local_apk() {
+				apk --no-network --repositories-file /dev/null --keys-dir /tmp/keys "$@"
+			}
+			local_apk add /tmp/fixture1.apk
+			test -x /usr/libexec/vasle/network
+			uci set vasle.main.refresh_hours=17
+			uci commit vasle
+			local_apk add /tmp/fixture2.apk
+			local_apk list --installed luci-app-vasle | grep -q -- '-r2 '
+			[ "$(uci get vasle.main.refresh_hours)" = 17 ]
+			/etc/init.d/vasle-xray enable
+			local_apk del luci-app-vasle >/tmp/removal.log 2>&1 || { cat /tmp/removal.log; exit 1; }
+			if grep -q 'ERROR:' /tmp/removal.log; then cat /tmp/removal.log; exit 1; fi
+			[ ! -L /etc/rc.d/S95vasle-xray ]
+			[ ! -e /usr/libexec/vasle/network ]
+			echo "Signed fixture lifecycle passed"
+		fi
 		mkdir -p /usr/libexec/vasle
 		cp root/etc/config/vasle /etc/config/
 		cp root/etc/init.d/vasle-xray /etc/init.d/

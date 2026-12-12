@@ -99,8 +99,17 @@ function runPackagePostrm() {
     /define Package\/luci-app-vasle\/postrm\n([\s\S]*?)\nendef/
   );
   assert.ok(postrm, 'package postrm hook exists');
-  const script = postrm[1]
-    .replaceAll('$$', '$')
+  const generated = spawnSync('make', ['-f', '-'], {
+    cwd: root,
+    encoding: 'utf8',
+    input: `${postrm[0]}
+$(file >hook,$(Package/luci-app-vasle/postrm))
+all: ;
+`,
+  });
+  assert.equal(generated.status, 0, generated.stderr);
+  const script = fs
+    .readFileSync(path.join(root, 'hook'), 'utf8')
     .replaceAll('/etc/crontabs', cronDir)
     .replaceAll('/etc/init.d/cron', cronRestart)
     .replaceAll('/etc/init.d/rpcd', rpcdReload)

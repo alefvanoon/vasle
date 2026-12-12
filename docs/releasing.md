@@ -40,3 +40,7 @@ The workflow creates a draft prerelease. Verify the signed assets and a clean in
 ## History checks
 
 Draft builds require a full checkout. Run `sh tools/check-history.sh` to check reachable commits for restricted paths. This reads Git metadata only. After that gate passes, the workflow runs Gitleaks across all fetched refs with redaction enabled. A clean working tree alone cannot clear these checks. Review the license and complete the release checklist separately.
+
+## Offline APK hook verification
+
+Run `sh tools/openwrt-smoke.sh IMAGE.gz APK_DIRECTORY /absolute/path/to/sdk/apk` with the pinned x86-64 image and offline packages. The third argument enables two disposable APK builds. The guest trusts the temporary public key for these transactions only. The test verifies an edited UCI setting after upgrade, removal of an enabled service link, package script errors and subsequent reboot checks. The APKs use the project install recipe and hooks without SDK dependency metadata or default wrappers. They must never be published. Release builds and IPKs still need their own transaction checks.

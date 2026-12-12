@@ -42,6 +42,8 @@ endef
 define Package/luci-app-vasle/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+# The APK SDK installs prerm only as pre-deinstall. Upgrades use preinst.
+$(if $(filter y,$(CONFIG_USE_APK)),set -- remove,:)
 case "$${1:-}" in
 	upgrade) exit 0 ;;
 	remove|deinstall) ;;
@@ -121,6 +123,7 @@ endef
 define Package/luci-app-vasle/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+$(if $(filter y,$(CONFIG_USE_APK)),set -- remove,:)
 if [ "$${1:-}" = remove ]; then
 	rm -f /etc/rc.d/S97vasle /etc/rc.d/K10vasle /etc/rc.d/S95vasle-xray /etc/rc.d/K10vasle-xray
 	CRON=/etc/crontabs/root
