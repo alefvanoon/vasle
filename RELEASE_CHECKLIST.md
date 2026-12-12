@@ -127,10 +127,10 @@ Latest final host verification: `make check` exited 0 with 107/107 tests passing
 - The final release/docs review confirmed that a public install cannot currently work: no owner, release source, target package, signing key, APK trust bootstrap, SDK build, license grant, or release workflow exists. It also prompted migration-status reporting and explicit existing-Xray service warnings.
 - A later network review added durable pending-operation intent, read-only network health status, and regression tests for interrupted route/rule mutation. The previous known host-side crash window is addressed; filesystem durability and actual kernel/procd recovery remain unverified.
 - An independent RPC/network reviewer prompted stronger cleanup verification before Xray shutdown, unknown-state refusal in server replacement/deletion, and a stop wrapper that does not ask procd to kill Xray after cleanup failure. These changes have host tests only.
-- The installer/package reviewer found BusyBox tar normalizes hostile archive paths before `tar -t` output; restore remains disabled because a shell whitelist cannot validate the original archive names safely.
+- Restore reads raw headers and stages fixed filenames. See docs/recovery.md for the local trust boundary.
 - Final independent RPC/network review confirmed the procd stop guard and retry cleanup changes by inspecting the integrated code; the PID identity check received a regression test. Final independent security review verified that fix and found no new actionable high-priority source defect; target procd/kernel behavior and its inherent check-to-signal race remain outside host-test proof.
 - Independent updater review confirmed app/Xray update and rollback operations fail closed; no update RPC exists, and a safe package-manager update path still depends on trusted publisher metadata, target/ownership evidence, durable jobs, and rollback tests.
-- Independent restore review confirmed `restore`/`repair` must remain disabled until a no-link/no-escape archive validation/extraction path is proven against the supported BusyBox target. No target BusyBox was available.
+- Offline OpenWrt fixture tests cover restore and rollback. Repair remains disabled.
 - Independent release automation review added `docs/releasing.md` and confirmed that a publishing workflow would currently imply unverified targets, license rights, package builds, or publisher trust. CI remains non-publishing.
 
 ## Public release gate

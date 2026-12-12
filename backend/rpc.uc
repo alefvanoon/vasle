@@ -38,7 +38,9 @@ const methods = {
 for (let name in [
 	'setProvider', 'selectServer', 'serviceAction', 'setAutostart', 'setProtection',
 	'healthCheck', 'setRouterProxy', 'saveXrayOptions', 'saveXrayRoutingRule',
-	'firefoxPower', 'firefoxSelectLocation'
+	'firefoxPower', 'firefoxSelectLocation', 'saveSubscription', 'deleteSubscription',
+	'replaceServers', 'setFavorite', 'addManualServer', 'testLatency', 'setAutoUpdate',
+	'setPublicIp', 'refreshAll', 'refreshSubscription', 'commitRefresh'
 ])
 	methods[name].call = exclusiveOperation(methods[name].call);
 

@@ -28,6 +28,6 @@
 - [x] Try a second independent HTTPS destination before counting a failed probe round.
 - [ ] Verify public HTTPS through an isolated test tunnel. Exercise loss of either endpoint and both together before adding ranked fallback servers.
 - [x] Validate raw backup paths and archive structure without extracting files.
-- [ ] Stage settings, validate content and Xray, and test restore rollback after injected failures.
+- [x] Stage settings, validate content and Xray, and test restore rollback after injected failures.
 - [ ] Share signed installation and rollback between CLI and LuCI. Keep app updates, Xray updates and subscriptions independent.
 - [ ] Add per-tunnel traffic measurements and policy controls with isolated egress tests. Label WAN totals separately.

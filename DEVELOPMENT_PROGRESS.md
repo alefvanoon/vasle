@@ -2,6 +2,8 @@
 
 Updated: 2026-12-12
 
+Offline OpenWrt 25.12.6 x86-64 passed the two-boot APK fixture with local restore, checksum and Xray rejection, and injected cron failure recovery. See docs/recovery.md for trust and interruption limits. Full SDK package and network acceptance remain open.
+
 Signing keys have been generated locally. Only public keys are included in source. The owner reports that GitHub signing secrets are configured. A signed GitHub draft, real IPK verification and clean OpenWrt installation tests are pending. Host signing checks used a rebuilt noarch APK and synthetic IPKs with disposable keys.
 
 ## Phase 4A and 4B

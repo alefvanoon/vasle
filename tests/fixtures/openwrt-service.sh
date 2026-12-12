@@ -16,6 +16,25 @@ case "$1" in
 			/usr/bin/vasle check-backup "$archive"
 			uci set vasle.main.refresh_hours=17
 			uci commit vasle
+			mv /usr/libexec/vasle/reconcile-cron /tmp/reconcile-original
+			printf '#!/bin/sh\nif [ ! -f /tmp/failed-once ]; then touch /tmp/failed-once; exit 1; fi\nexit 0\n' >/usr/libexec/vasle/reconcile-cron
+			chmod 755 /usr/libexec/vasle/reconcile-cron
+			if vasle restore "$archive"; then exit 1; fi
+			[ -f /tmp/failed-once ] && [ "$(uci get vasle.main.refresh_hours)" = 17 ] || exit 1
+			mv /tmp/reconcile-original /usr/libexec/vasle/reconcile-cron
+			vasle restore "$archive"
+			[ "$(uci get vasle.main.refresh_hours)" = 6 ]
+			uci set vasle.main.refresh_hours=17
+			uci commit vasle
+			printf 'changed' >> "$archive"
+			if vasle restore "$archive"; then exit 1; fi
+			[ "$(uci get vasle.main.refresh_hours)" = 17 ]
+			echo 'invalid' >/etc/vasle/xray.json
+			bad=$(vasle backup)
+			rm /etc/vasle/xray.json
+			if vasle restore "$bad"; then exit 1; fi
+			[ ! -e /etc/vasle/xray.json ]
+			[ "$(uci get vasle.main.refresh_hours)" = 17 ]
 			local_apk add /tmp/fixture2.apk
 			local_apk list --installed luci-app-vasle | grep -q -- '-r2 '
 			[ "$(uci get vasle.main.refresh_hours)" = 17 ]

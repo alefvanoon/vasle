@@ -1,0 +1,85 @@
+#!/bin/sh
+# Called under the same directory lock as the RPC writers.
+set -eu
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+fail() { echo "vasle: $1" >&2; exit 1; }
+archive=${VASLE_RESTORE_FILE:-}
+dir=/root/vasle-backups
+case "$archive" in
+	"$dir"/vasle-????????-??????.tar.gz) ;;
+	*) fail 'Choose a local archive created by vasle backup' ;;
+esac
+stamp=${archive#"$dir"/vasle-}
+case "${stamp%.tar.gz}" in *[!0-9-]*) fail 'Invalid archive path' ;; esac
+[ ! -L "$dir" ] && [ "$(stat -c '%u:%a' "$dir")" = 0:700 ] || fail 'Unsafe backup directory'
+for file in "$archive" "$archive.sha256"; do
+	[ -f "$file" ] && [ ! -L "$file" ] && [ "$(stat -c '%u:%a' "$file")" = 0:600 ] || fail 'Missing or unsafe local backup receipt or archive'
+done
+[ "$(sha256sum "$archive")" = "$(cat "$archive.sha256")" ] || fail 'Archive checksum mismatch'
+[ ! -L /etc/vasle ] && [ ! -L /etc/config ] || fail 'Unsafe settings directory'
+for file in /etc/config/vasle /etc/vasle/data.json /etc/vasle/xray.json; do
+	[ ! -L "$file" ] && { [ ! -e "$file" ] || [ -f "$file" ]; } || fail 'Unsafe settings file'
+done
+[ "$(uci -q get vasle.main.provider)" = direct ] && [ "$(uci -q get vasle.main.enabled)" = 0 ] || fail 'Disconnect before restoring'
+changes=$(uci -q changes vasle) || fail 'Cannot inspect pending UCI changes'
+[ -z "$changes" ] || fail 'Resolve pending UCI changes before restoring'
+[ "$(/usr/libexec/vasle/network guard)" = inactive ] && [ "$(/usr/libexec/vasle/network status)" = inactive ] || fail 'Network state is not inactive'
+if /etc/init.d/vasle-xray running; then fail 'Stop managed Xray before restoring'; fi
+if [ -e /tmp/vasle-tmp ] || [ -L /tmp/vasle-tmp ]; then
+	[ ! -L /tmp/vasle-tmp ] && [ "$(stat -c '%u:%a' /tmp/vasle-tmp)" = 0:700 ] || fail 'Unsafe runtime directory'
+fi
+[ ! -L /tmp/vasle-tmp/refresh.json ] || fail 'Unsafe refresh state'
+if [ -f /tmp/vasle-tmp/refresh.json ]; then
+	running=$(jsonfilter -i /tmp/vasle-tmp/refresh.json -e '@.running') || fail 'Cannot verify refresh status'
+	[ "$running" = false ] || fail 'Finish or cancel subscription refresh first'
+fi
+work=$(mktemp -d /etc/vasle/.restore.XXXXXX)
+pending=0
+cleanup() {
+	rc=$?
+	trap - EXIT
+	trap '' INT TERM HUP
+	if [ "$pending" = 1 ]; then
+		failed=0
+		mv -f "$work/old-data" /etc/vasle/data.json || failed=1
+		mv -f "$work/old-config" /etc/config/vasle || failed=1
+		if [ -f "$work/old-xray" ]; then
+			mv -f "$work/old-xray" /etc/vasle/xray.json || failed=1
+		else
+			rm -f /etc/vasle/xray.json || failed=1
+		fi
+		/usr/libexec/vasle/reconcile-cron || failed=1
+		[ "$failed" = 0 ] || fail "Rollback incomplete. Inspect $work"
+		echo 'Previous settings restored' >&2
+	fi
+	rm -rf "$work"
+	exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+cd "$work"
+ucode /usr/share/vasle/check-backup.uc stage < "$archive" >/dev/null 2>&1 || fail 'Invalid archive or profile data'
+mkdir delta
+staged_uci() { uci -q -c "$work" -P "$work/delta" "$@"; }
+[ "$(staged_uci get vasle.main)" = vasle ] || fail 'Invalid UCI configuration'
+for pair in provider=direct enabled=0 autoconnect=0 started_at=0; do
+	staged_uci set "vasle.main.$pair"
+done
+staged_uci commit vasle
+chmod 600 vasle
+if [ -f xray.json ]; then
+	/usr/bin/xray run -test -c "$work/xray.json" >/dev/null 2>&1 || fail 'Xray rejected the backup'
+fi
+cp -p /etc/config/vasle old-config
+cp -p /etc/vasle/data.json old-data
+if [ -f /etc/vasle/xray.json ]; then cp -p /etc/vasle/xray.json old-xray; fi
+pending=1
+mv -f data.json /etc/vasle/data.json
+if [ -f xray.json ]; then mv -f xray.json /etc/vasle/xray.json; else rm -f /etc/vasle/xray.json; fi
+mv -f vasle /etc/config/vasle
+/usr/libexec/vasle/reconcile-cron
+[ "$(uci -q get vasle.main.enabled)" = 0 ] && [ "$(uci -q get vasle.main.provider)" = direct ] || fail 'Could not verify restored settings'
+pending=0
+echo 'Vasle settings restored. Traffic interception is off.'

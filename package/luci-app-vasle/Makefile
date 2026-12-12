@@ -193,6 +193,7 @@ define Package/luci-app-vasle/install
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/bin/vasle $(1)/usr/bin/vasle
 	$(INSTALL_DIR) $(1)/usr/libexec/vasle
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/migrate $(1)/usr/libexec/vasle/migrate
+	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/restore $(1)/usr/libexec/vasle/restore
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/network $(1)/usr/libexec/vasle/network
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/reconcile-cron $(1)/usr/libexec/vasle/reconcile-cron
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/xray-run $(1)/usr/libexec/vasle/xray-run

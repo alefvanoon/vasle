@@ -4,10 +4,16 @@ The legacy VPN Manager migration helper is implemented and host-tested with mock
 
 `vasle backup` creates a private archive containing only the Vasle UCI file, profile database and optional generated Xray configuration. Migration snapshots, temporary candidates and unrelated files are excluded. Protect this archive as a credential. Uninstall preserves user data by default. `--purge` explicitly deletes it.
 
-`vasle check-backup FILE` checks the same narrow format before any extraction. The raw header reader checks names, regular file types, checksums, duplicates, padding and size limits (64 KiB for UCI, 4 MiB for profiles and 1 MiB for Xray). Older backups containing directory records or other entries are rejected. This check cannot prove the identity of the archive creator or validate the settings inside. Restore, repair and rollback remain disabled.
+`vasle check-backup FILE` checks the same narrow format before any extraction. The raw header reader checks names, regular file types, checksums, duplicates, padding and size limits (64 KiB for UCI, 4 MiB for profiles and 1 MiB for Xray). Older backups containing directory records or other entries are rejected. This check cannot prove the identity of the archive creator or validate the settings inside.
 
-Restore remains unavailable because the OpenWrt BusyBox tar reader removes leading `/` and parent-directory prefixes before emitting member names for both normal and verbose listings. As a result, a hostile absolute member such as `/etc/config/vasle` can be reported with the same name as a legitimate relative member, so a shell whitelist over `tar -t` output cannot prove the original path was safe. See BusyBox [`get_header_tar.c`](https://coral.googlesource.com/busybox/+/d074b416f8d3ca6b6ae7b44d17e204ea8d81e7a0/archival/libarchive/get_header_tar.c#25) for `strip_unsafe_prefix()` and its call before listing output. Do not enable restore until a trustworthy archive validator is available and tested against the OpenWrt BusyBox build; extracting to a staging directory alone does not address this loss of original path information.
+## Restore a trusted local backup
 
-Before a release, the product must back up only Vasle-owned UCI/data/generated configuration, protect secrets with restrictive file permissions, validate imported content without unsafe archive extraction, and stage a restore before replacing live state. Uninstall must remove only Vasle-owned services/firewall/routing/DNS changes, preserve user data by default, offer an explicit purge, and leave external Xray packages/configuration alone.
+Keep the archive and its sibling `.sha256` receipt together under `/root/vasle-backups`. Both files must be owned by root with mode 0600 in the root-owned 0700 directory. The receipt detects accidental changes. Anyone able to replace both files can forge it. Never import an untrusted archive.
 
-Disposable APK fixtures have exercised installation, upgrade and removal in offline OpenWrt. Full release package transactions, restore, purge and post-failure network recovery remain unverified.
+Switch to Direct, disable Vasle, stop managed Xray and finish any refresh or pending UCI edits. Run `vasle restore FILE` with the absolute path printed by `vasle backup`. The reader examines raw tar headers and writes only known regular files into a private directory.
+
+Restore checks profiles and selection, parses staged UCI settings and tests any included Xray configuration before replacing files. It forces Direct mode with interception and autoconnect off. Review settings before reconnecting.
+
+A detected replacement or cron failure triggers rollback. If rollback fails, preserve the private directory named in the error for manual recovery. Power loss and forced termination can interrupt replacement across files.
+
+Offline OpenWrt APK fixtures exercised restore, tamper rejection, invalid Xray rejection and rollback after a cron failure. Full release package transactions, purge and network recovery remain unverified.

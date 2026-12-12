@@ -24,7 +24,7 @@ Commands:
   update xray        Update Xray Core (not available in this prerelease)
   rollback           Restore a previous Vasle version (not available in this prerelease)
   rollback xray      Restore a previous Xray version (not available in this prerelease)
-  restore FILE       Restore a validated backup (not available in this prerelease)
+  restore FILE       Restore a verified local backup while disconnected
   repair             Repair a Vasle installation (not available in this prerelease)
   uninstall [--purge] [--yes] Stop and uninstall Vasle; --purge also deletes Vasle data
   help               Show this help
@@ -79,6 +79,8 @@ backup() {
 	ucode /usr/share/vasle/check-backup.uc < "$tmp" >/dev/null 2>&1 || fail 'backup structure validation failed'
 	chmod 600 "$tmp" || fail 'could not protect backup archive'
 	mv -f "$tmp" "$archive" || fail 'could not save backup archive'
+	[ ! -e "$archive.sha256" ] && [ ! -L "$archive.sha256" ] || fail 'backup receipt already exists'
+	sha256sum "$archive" > "$archive.sha256" || fail 'could not record local backup checksum'
 	trap - EXIT HUP INT TERM
 	printf '%s\n' "$archive"
 }
@@ -184,11 +186,17 @@ case "$command_name" in
 	uninstall)
 		uninstall "$@"
 		;;
-	restore|repair)
-		case "$command_name" in
-		restore) [ "$#" -eq 1 ] || fail 'usage: vasle restore FILE' ;;
-		repair) [ "$#" -eq 0 ] || fail 'repair does not accept arguments' ;;
-		esac
+	restore)
+		[ "$#" -eq 1 ] || fail 'usage: vasle restore FILE'
+		export VASLE_RESTORE_FILE="$1"
+		ucode -e 'import { open } from "fs";
+			let lock = open("/etc/vasle", "re");
+			if (!lock || !lock.lock("xn")) exit(1);
+			exit(system("/usr/libexec/vasle/restore") == 0 ? 0 : 1);
+		' || fail 'restore failed or a Vasle operation is in progress'
+		;;
+	repair)
+		[ "$#" -eq 0 ] || fail 'repair does not accept arguments'
 		fail "$command_name is not implemented in this prerelease"
 		;;
 	*)
