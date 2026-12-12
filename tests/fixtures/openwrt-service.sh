@@ -9,7 +9,13 @@ case "$1" in
 		mkdir -p /usr/libexec/vasle
 		cp root/etc/config/vasle /etc/config/
 		cp root/etc/init.d/vasle-xray /etc/init.d/
+		cp root/etc/init.d/vasle /etc/init.d/
 		cp root/usr/libexec/vasle/network /usr/libexec/vasle/
+		sh tests/health-runtime.sh
+		/etc/init.d/vasle enable
+		/etc/init.d/vasle-xray enable
+		sh /tmp/postinst configure
+		if /etc/init.d/vasle enabled || /etc/init.d/vasle-xray enabled; then exit 1; fi
 		# Exercise the exact LAN guard generator against the guest nft kernel.
 		sed '/^case "${1:-}" in$/,$d' /usr/libexec/vasle/network >/tmp/network-functions
 		(
@@ -72,11 +78,17 @@ UCODE
 		uci set vasle.main.enabled=1
 		uci set vasle.main.autoconnect=1
 		uci commit vasle
+		/etc/init.d/vasle enable
 		/etc/init.d/vasle-xray enable
+		sh /tmp/prerm upgrade
+		sh /tmp/postinst configure
+		/etc/init.d/vasle enabled
+		/etc/init.d/vasle-xray enabled
 		/etc/init.d/vasle-xray shutdown
 		[ "$(uci get vasle.main.enabled)" = 1 ]
 		;;
 	verify)
+		/etc/init.d/vasle enabled
 		[ "$(uci get vasle.main.enabled)" = 1 ]
 		[ "$(uci get vasle.main.autoconnect)" = 1 ]
 		/etc/init.d/vasle-xray enabled

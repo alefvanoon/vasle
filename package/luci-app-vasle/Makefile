@@ -108,7 +108,7 @@ if [ -x /usr/libexec/vasle/migrate ]; then
 	fi
 fi
 /usr/libexec/vasle/reconcile-cron >/dev/null 2>&1 || logger -t vasle 'could not reconcile the subscription refresh job'
-if [ "$(uci -q get vasle.main.enabled 2>/dev/null || echo 0)" != 1 ]; then
+if [ "$$(uci -q get vasle.main.enabled 2>/dev/null || echo 0)" != 1 ]; then
 	/etc/init.d/vasle disable >/dev/null 2>&1 || logger -t vasle 'could not disable Vasle autostart while interception is disabled'
 	/etc/init.d/vasle-xray disable >/dev/null 2>&1 || logger -t vasle 'could not disable Xray autostart while Vasle is disabled'
 fi

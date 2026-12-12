@@ -102,6 +102,14 @@ Record only commands run after the latest code changes.
 - `sh tools/openwrt-smoke.sh <image.gz> <packages-directory>` passed both boots with the updated fixture. OpenWrt 25.12.6 x86-64 installed Xray 26.11.9 from the offline index. The test created, replaced, retained and removed the separate guard table, then verified a local HTTP response through the generated probe listener and a SOCKS hop. The guest had no external interfaces.
 - Real client DNS behavior, LAN forwarding, flow offloading, firewall reload, public HTTPS probe reachability and external provider failover still require isolated integration coverage.
 
+### Package upgrade autostart regression
+
+GNU Make expanded the post-install UCI lookup to an empty string, causing unconditional autostart removal. Escaped the lookup and added Make expansion of all four lifecycle hooks with simulated enabled, disabled and missing UCI values. `node --experimental-strip-types --test tests/package-install.test.mts` passed 4/4 on the host. SDK-built APK/IPK upgrades and reboot behavior still need isolated OpenWrt verification.
+
+### Offline upgrade hooks and monitored recovery
+
+`sh tools/openwrt-smoke.sh <image.gz> <packages-directory>` passed prepare and verify on isolated OpenWrt 25.12.6 x86-64. Make-expanded hooks disabled boot links on disabled configuration and preserved both enabled links across simulated upgrade and reboot. The guest ran the Ucode recovery scenarios with mocked probe responses and separately passed a real loopback Xray SOCKS probe. Recovery now verifies tunnel health after service or routing restarts and fallback rollback. Full Vasle package transactions, public HTTPS and LAN forwarding remain unverified.
+
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.

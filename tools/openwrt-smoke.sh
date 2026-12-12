@@ -10,8 +10,17 @@ trap 'rm -rf "$work"' EXIT
 cp "$image" "$work/image.gz"
 printf '%s  %s\n' "$hash" "$work/image.gz" | sha256sum -c -
 gzip -dc "$work/image.gz" > "$work/router.img"
-tar -cf "$work/source.tar" tests/fixtures/openwrt-service.sh \
+# Expand the package hooks on the host. Execute them only inside the guest.
+sed -n '/^define Package\/luci-app-vasle\/\(postinst\|prerm\)$/,/^endef$/p' package/luci-app-vasle/Makefile > "$work/Makefile"
+cat >> "$work/Makefile" <<'MAKE'
+$(file >postinst,$(Package/luci-app-vasle/postinst))
+$(file >prerm,$(Package/luci-app-vasle/prerm))
+all: ;
+MAKE
+make -C "$work"
+tar -cf "$work/source.tar" tests/fixtures/openwrt-service.sh tests/health-runtime.sh root/etc/init.d/vasle \
 	root/usr/share/rpcd/ucode/luci.vasle.uc root/etc/init.d/vasle-xray root/etc/config/vasle root/usr/libexec/vasle/network \
+	-C "$work" postinst prerm \
 	-C "$packages" coreutils-9.9-r2.apk coreutils-stat-9.9-r2.apk packages.adb xray-core-26.11.9-r1.apk
 
 # Reuse only this temporary disk between boots to check persistent UCI state.

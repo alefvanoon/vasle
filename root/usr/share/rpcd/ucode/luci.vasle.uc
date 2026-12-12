@@ -2141,6 +2141,10 @@ function tunnelHealthy() {
 	return trim(code) == '204';
 }
 
+function recoveryStatus(action) {
+	return action + (tunnelHealthy() ? '. Tunnel verified' : '. Tunnel probe failed');
+}
+
 function healthCheck() {
 	let cfg = settings();
 	if (!cfg.monitor || !cfg.enabled || cfg.provider != 'xray')
@@ -2171,7 +2175,7 @@ function healthCheck() {
 			let ready = serviceRunning('vasle-xray') ||
 				(init_action('vasle-xray', 'start') == 0 && waitManagedXray());
 			state.status = ready && init_action('vasle', 'start') == 0 && transparentState().active
-				? 'Routing restarted' : 'Routing recovery failed';
+				? recoveryStatus('Routing restarted') : 'Routing recovery failed';
 		}
 		else if (cfg.fallback && cfg.fallback != id && validId(cfg.fallback) &&
 		         length(filter(data.servers, server => server.id == cfg.fallback && validServer(server)))) {
@@ -2184,13 +2188,13 @@ function healthCheck() {
 			}
 			else {
 				let restored = selectServer({ args: { id } });
-				state.status = restored.error ? 'Fallback and rollback failed' : 'Fallback failed. Original server reselected';
+				state.status = restored.error ? 'Fallback and rollback failed' : recoveryStatus('Original server reselected');
 			}
 		}
 		else {
 			state.status = init_action('vasle-xray', 'restart') == 0 && waitManagedXray() &&
 				init_action('vasle', 'start') == 0 && transparentState().active
-				? 'Xray restarted' : 'Restart failed';
+				? recoveryStatus('Xray restarted') : 'Restart failed';
 		}
 	}
 	return saveJson(path, state) ? { result: true } : { error: 'Could not record tunnel health' };

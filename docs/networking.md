@@ -23,6 +23,12 @@ Before each route or policy-rule mutation, the helper durably records a `pending
 
 `network status` is read-only and reports `active`, `inactive`, `transitioning`, or `unhealthy`. `active` requires the owned nft table, valid state, expected IPv4/IPv6 routes and rules, selected server, and ready Xray process/config digest to agree. Cleanup code must verify `inactive` before stopping managed Xray. The Xray init wrapper uses OpenWrt's procd helpers directly so it can skip `procd_kill` when `stop_service` cannot remove and verify Vasle-owned routing; host tests cover this branch, but the init behavior still needs an OpenWrt target test.
 
+## Monitored recovery
+
+With Xray monitoring enabled, Vasle checks for an HTTPS 204 response from `connectivitycheck.gstatic.com` through the local Xray probe listener. Three consecutive failures trigger recovery, with a five-minute cooldown between attempts for the same session. A blocked probe destination can cause a false alarm.
+
+After restarting Xray or routing, or restoring the original server after a failed fallback, Vasle checks the tunnel again. “Tunnel verified” means the probe succeeded through Xray. LAN forwarding and client DNS still need separate checks. “Tunnel probe failed” means the service or selection was restored but the probe did not succeed.
+
 ## Ownership and safety rules
 
 A release must install and remove only Vasle-owned firewall tables/chains, marks, routing rules/tables, service hooks, and DNS changes. It must preserve unrelated firewall and dnsmasq settings. It must detect conflicts without silently disabling another proxy or VPN. On disable/uninstall it must remove its own interception and restore only values that are still the values Vasle wrote.
