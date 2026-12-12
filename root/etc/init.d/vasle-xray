@@ -1,7 +1,11 @@
 #!/bin/sh /etc/rc.common
 
+# OpenWrt rc.common reads these variables after sourcing this script.
+# shellcheck disable=SC2034
 START=95
+# shellcheck disable=SC2034
 STOP=10
+# shellcheck disable=SC2034
 EXTRA_COMMANDS="running status"
 
 # rc.common's generated procd stop() calls procd_kill even when stop_service
@@ -92,14 +96,12 @@ stop() {
 
 # rc.common otherwise calls stop on shutdown, persisting a disconnect.
 shutdown() {
-	local preserve_enabled=1
-	stop
+	preserve_enabled=1 stop
 }
 
 restart() {
-	local preserve_enabled=1
 	trap '' TERM
-	if ! stop "$@"; then
+	if ! preserve_enabled=1 stop "$@"; then
 		trap - TERM
 		return 1
 	fi

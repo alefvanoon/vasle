@@ -122,8 +122,8 @@ validate_json_data() {
 	for collection in subscriptions servers; do
 		# jsonfilter exits nonzero when a valid array has no matches (the
 		# package's first-install empty arrays are a common case).
-		items=$(jsonfilter -i "$file" -t "@.$collection[*]" 2>/dev/null || true)
-		ids=$(jsonfilter -i "$file" -e "@.$collection[*].id" 2>/dev/null || true)
+		items=$(jsonfilter -i "$file" -t "@.${collection}[*]" 2>/dev/null || true)
+		ids=$(jsonfilter -i "$file" -e "@.${collection}[*].id" 2>/dev/null || true)
 		# OpenWrt jsonfilter escapes separators between wildcard matches as
 		# "\\ ". Unescape only these type-result separators before counting and
 		# validating the type tokens; never evaluate the result as shell code.

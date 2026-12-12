@@ -229,7 +229,10 @@ test.afterEach(async () => {
 test('procd init script gates startup and configures supervised respawn', () => {
   assert.match(initSource, /\/lib\/functions\/procd\.sh/);
   assert.match(initSource, /stop\(\)[\s\S]*if ! stop_service[\s\S]*procd_kill/);
-  assert.match(initSource, /restart\(\)[\s\S]*if ! stop[\s\S]*start/);
+  assert.match(
+    initSource,
+    /restart\(\)[\s\S]*if ! preserve_enabled=1 stop[\s\S]*start/
+  );
   assert.match(initSource, /vasle\.main\.enabled/);
   assert.match(initSource, /XRAY_RUNNER" --check/);
   assert.match(initSource, /procd_set_param respawn 3600 5 5/);

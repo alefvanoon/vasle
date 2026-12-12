@@ -99,15 +99,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends shellcheck
-          shellcheck --severity=warning --shell=sh \
-            install.sh \
-            root/usr/bin/vasle \
-            root/usr/libexec/vasle/migrate \
-            root/usr/libexec/vasle/network \
-            root/usr/libexec/vasle/reconcile-cron \
-            root/usr/libexec/vasle/xray-run \
-            root/etc/init.d/vasle \
-            root/etc/init.d/vasle-xray
+          make shellcheck
 
       - name: Build pinned Ucode compiler and validate rpcd module syntax
         env:

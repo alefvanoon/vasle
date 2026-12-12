@@ -540,6 +540,19 @@ test('concurrent operations are rejected while a verified helper holds the lock'
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /another Vasle network operation is in progress/);
   assert.equal(fs.existsSync(path.join(h.root, 'nft-table')), false);
+
+  // Avoid real delays while checking that stop waits for a verified owner.
+  const sleeps = path.join(h.root, 'waits');
+  const sleep = path.join(h.root, 'bin', 'sleep');
+  fs.writeFileSync(sleep, `#!/bin/sh\necho wait >> "${sleeps}"\n`, {
+    mode: 0o700,
+  });
+  fs.chmodSync(sleep, 0o700);
+  const stop = h.runHelper('stop');
+  assert.notEqual(stop.status, 0);
+  assert.match(stop.stderr, /another Vasle network operation is in progress/);
+  assert.equal(fs.readFileSync(sleeps, 'utf8'), 'wait\n'.repeat(10));
+  assert.ok(fs.existsSync(path.join(h.paths.LOCK_DIR, 'owner')));
 });
 
 test('invalidated Xray readiness removes only recorded Vasle routing and nft state', (t) => {

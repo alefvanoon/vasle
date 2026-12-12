@@ -1,4 +1,4 @@
-.PHONY: test syntax check package frontend
+.PHONY: test syntax check package frontend shellcheck
 
 NODE ?= node
 OPENWRT_BUILDROOT ?=
@@ -13,6 +13,12 @@ syntax:
 
 frontend:
 	npm run check:frontend
+
+shellcheck:
+	shellcheck --severity=warning --shell=sh install.sh root/usr/bin/vasle \
+		root/usr/libexec/vasle/migrate root/usr/libexec/vasle/network \
+		root/usr/libexec/vasle/reconcile-cron root/usr/libexec/vasle/xray-run \
+		root/etc/init.d/vasle root/etc/init.d/vasle-xray
 
 check: test syntax frontend
 	git diff --check HEAD
