@@ -4,6 +4,7 @@ umask 077
 
 CRON=/etc/crontabs/root
 MARKER='# vasle subscription refresh'
+mkdir -p /etc/crontabs
 TMP=$(mktemp /etc/crontabs/.root.vasle.XXXXXX)
 trap 'rm -f "$TMP"' EXIT HUP INT TERM
 MONITOR=$(uci -q get vasle.main.monitor || echo 0)
@@ -15,7 +16,6 @@ case "$HOURS" in
 	*) HOURS=6 ;;
 esac
 
-mkdir -p /etc/crontabs
 if [ -f "$CRON" ]; then
 	awk '
 	function is_refresh(line, service) {
@@ -57,9 +57,16 @@ fi
 if [ -f "$CRON" ] && cmp -s "$CRON" "$TMP"; then
 	rm -f "$TMP"
 	trap - EXIT HUP INT TERM
+	if [ "$MONITOR" = 1 ] || [ "$ENABLED" = 1 ]; then
+		/etc/init.d/cron running >/dev/null 2>&1 || {
+			/etc/init.d/cron restart >/dev/null 2>&1 || exit 1
+			/etc/init.d/cron running >/dev/null 2>&1 || exit 1
+		}
+	fi
 	exit 0
 fi
 chmod 600 "$TMP"
 mv -f "$TMP" "$CRON"
 trap - EXIT HUP INT TERM
-/etc/init.d/cron restart >/dev/null 2>&1 || true
+/etc/init.d/cron restart >/dev/null 2>&1 || exit 1
+/etc/init.d/cron running >/dev/null 2>&1

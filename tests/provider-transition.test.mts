@@ -55,7 +55,7 @@ test('transparent proxy status delegates to the network helper health check', ()
 
 test('network interception is verified inactive before managed Xray is stopped', () => {
   const start = source.indexOf('function stopTransparentProxy()');
-  const end = source.indexOf('\nfunction stopXrayBeforeSelectionLoss()', start);
+  const end = source.indexOf('\nfunction checkSelectionLoss()', start);
   const fn = source.slice(start, end);
   assert.ok(
     fn.indexOf('removeNetworkInterception()') <
@@ -129,7 +129,7 @@ test('restart failure rechecks interception before it can stop Xray', () => {
 });
 
 test('server-list changes stop on unknown routing state rather than treating it as inactive', () => {
-  const start = source.indexOf('function stopXrayBeforeSelectionLoss()');
+  const start = source.indexOf('function checkSelectionLoss()');
   const end = source.indexOf('\nfunction redact(', start);
   const fn = source.slice(start, end);
   assert.match(fn, /let network = transparentState\(\)/);

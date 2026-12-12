@@ -36,6 +36,7 @@ interface ViewState {
   statusBadge?: HTMLElement;
   lastRefresh?: string;
   statusWarning?: string;
+  firefoxStatusLine?: HTMLElement;
   signInId?: string | null;
   signInStatus?: SignInStatus;
   subscriptionDraft?: {name: string; url: string; feed: string};
@@ -91,6 +92,11 @@ interface Dependencies {
   api: Api;
 }
 
+function firefoxLabel(fx: FirefoxStatus) {
+  if (!fx.available) return 'Optional Arman VPN core not installed';
+  return fx.running ? 'Core running' : 'Core stopped';
+}
+
 /** Builds the Vasle LuCI view with its loader-supplied dependencies. */
 export function createView({
   view,
@@ -126,6 +132,54 @@ export function createView({
     ) {
       throw new Error(String(result.error));
     }
+  }
+
+  async function waitForRefresh(job: Awaited<ReturnType<Api['refreshAll']>>) {
+    assertRpcSuccess(job);
+    const token = job.token;
+    if (!token) throw new Error('Subscription update did not start');
+    let progress = await api.refreshProgress(token);
+    assertRpcSuccess(progress);
+    if (progress.running) {
+      const label = text('span', 'Updating subscriptions… ');
+      const cancel = button('Cancel', async () => {
+        try {
+          assertRpcSuccess(await api.cancelRefresh(token));
+          label.textContent = 'Update cancelled';
+        } catch {
+          notify('Could not cancel update', 'error');
+        }
+      });
+      const notice = node('div', {}, [label, cancel]);
+      ui.addNotification(null, notice, 'info');
+      try {
+        while (progress.running) {
+          label.textContent = `Updated ${progress.results.length} of ${progress.total} subscriptions `;
+          await new Promise<void>((resolve) =>
+            window.setTimeout(resolve, 1500)
+          );
+          progress = await api.refreshProgress(token);
+          assertRpcSuccess(progress);
+        }
+      } finally {
+        notice.remove();
+      }
+    }
+    if (!Array.isArray(progress.results))
+      throw new Error('Update status unavailable');
+    return progress;
+  }
+
+  async function refreshOne(id: string) {
+    const progress = await waitForRefresh(await api.refreshSubscription(id));
+    const result = progress.results[0];
+    assertRpcSuccess(result);
+    if (!result?.count) throw new Error('No servers imported');
+    return {
+      count: result.count,
+      duplicates: result.duplicates || 0,
+      errors: result.invalid || 0,
+    };
   }
 
   function validSubscriptionId(id: unknown): id is string {
@@ -200,6 +254,7 @@ export function createView({
           if (self.statusBadge)
             self.statusBadge.textContent = status.provider || 'direct';
           if (self.tab === 'Firefox VPN') {
+            const requestId = self.signInId;
             return Promise.all([
               api.firefoxStatus(),
               api.firefoxLocations(),
@@ -207,12 +262,20 @@ export function createView({
                 ? api.firefoxSignInStatus(self.signInId)
                 : Promise.resolve(null),
             ]).then((fx) => {
+              if (self.tab !== 'Firefox VPN' || self.signInId !== requestId)
+                return;
+              const changed =
+                self.firefox?.available !== fx[0]?.available ||
+                self.firefox?.signed_in !== fx[0]?.signed_in ||
+                self.signInStatus?.step !== fx[2]?.step;
               self.firefox = fx[0] || {};
               self.locations = fx[1] || {locations: []};
               if (fx[2]) {
                 self.signInStatus = fx[2];
               }
-              if (self.tab === 'Firefox VPN') self.draw();
+              if (changed) self.draw();
+              else if (self.firefoxStatusLine)
+                self.firefoxStatusLine.textContent = firefoxLabel(self.firefox);
             });
           }
           if (self.tab === 'Overview') self.draw();
@@ -609,20 +672,7 @@ export function createView({
                     };
                   });
               }
-              return api.refreshSubscription(savedId).then((response) => {
-                assertRpcSuccess(response);
-                const parsed = profile.parseSubscription(response.content);
-                return api
-                  .replaceServers(savedId, parsed.servers)
-                  .then((updated) => {
-                    assertRpcSuccess(updated);
-                    return {
-                      count: parsed.servers.length,
-                      duplicates: parsed.duplicates,
-                      errors: parsed.errors.length,
-                    };
-                  });
-              });
+              return refreshOne(savedId);
             })
             .then((result) => {
               self.editSubscription = null;
@@ -715,6 +765,7 @@ export function createView({
           button('Update all online subscriptions', () => {
             api
               .refreshAll()
+              .then(waitForRefresh)
               .then((result) => {
                 assertRpcSuccess(result);
                 const failures = (result.results || []).filter((item) => {
@@ -741,35 +792,19 @@ export function createView({
     updateSubscription(sub) {
       const self = this;
       void this.perform(
-        api
-          .refreshSubscription(sub.id)
-          .then((result) => {
-            assertRpcSuccess(result);
-            const parsed = profile.parseSubscription(result.content);
-            return api
-              .replaceServers(sub.id, parsed.servers)
-              .then((updated) => {
-                assertRpcSuccess(updated);
-                return {
-                  result: true,
-                  count: parsed.servers.length,
-                  duplicates: parsed.duplicates,
-                };
-              });
-          })
-          .then((result) => {
-            notify(
-              'Updated ' +
-                sub.name +
-                ': ' +
-                result.count +
-                ' servers, ' +
-                result.duplicates +
-                ' duplicates skipped',
-              'info'
-            );
-            return self.refreshAll();
-          }),
+        refreshOne(sub.id).then((result) => {
+          notify(
+            'Updated ' +
+              sub.name +
+              ': ' +
+              result.count +
+              ' servers, ' +
+              result.duplicates +
+              ' duplicates skipped',
+            'info'
+          );
+          return self.refreshAll();
+        }),
         'Subscription updated'
       );
     },
@@ -1127,13 +1162,9 @@ export function createView({
       const password = input('Firefox Account password', '', 'password', {
         autocomplete: 'new-password',
       });
-      const status = fx.available
-        ? fx.running
-          ? 'Core running'
-          : 'Core stopped'
-        : 'Optional Arman VPN core not installed';
+      this.firefoxStatusLine = text('p', firefoxLabel(fx), 'vpn-status-line');
       const body = [
-        text('p', status, 'vpn-status-line'),
+        this.firefoxStatusLine,
         text(
           'p',
           fx.message ||
@@ -2035,19 +2066,10 @@ export function createView({
               })
               .catch(() => notify('Could not load service logs', 'error'));
           }),
-          button(
-            'Clear system log buffer',
-            () => {
-              if (
-                confirm(
-                  'This clears the shared system log buffer for all services. Continue?'
-                )
-              ) {
-                void self.perform(api.clearLogs(), 'System log buffer cleared');
-              }
-            },
-            'cbi-button-negative'
-          ),
+          button('Hide displayed logs', () => {
+            self.logResult = undefined;
+            self.draw();
+          }),
           node('pre', {class: 'vpn-log'}, [logText || 'No logs loaded.']),
         ]),
         card('Support information', [

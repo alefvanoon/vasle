@@ -137,8 +137,21 @@ type RpcMethods = {
     RpcResult & {id?: string},
   ];
   deleteSubscription: [[id: string], RpcResult];
-  refreshSubscription: [[id: string], RpcResult & {content?: string}];
-  refreshAll: [[], RpcResult & {results?: RpcResult[]}];
+  refreshSubscription: [[id: string], RpcResult & {token?: string}];
+  refreshAll: [[], RpcResult & {token?: string}];
+  refreshProgress: [
+    [token: string],
+    RpcResult & {
+      running: boolean;
+      total: number;
+      results: (RpcResult & {
+        count?: number;
+        duplicates?: number;
+        invalid?: number;
+      })[];
+    },
+  ];
+  cancelRefresh: [[token: string], RpcResult];
   replaceServers: [
     [subscriptionId: string, servers: ServerProfile[]],
     RpcResult,
@@ -179,7 +192,6 @@ type RpcMethods = {
     },
   ];
   testLatency: [[id: string], RpcResult & {latency?: number | null}];
-  clearLogs: [[], RpcResult];
   firefoxStatus: [[], FirefoxStatus];
   firefoxLocations: [[], FirefoxLocations];
   firefoxPower: [[on: boolean], RpcResult];
@@ -221,6 +233,8 @@ export function createApi(rpc: LuCIRpc) {
     deleteSubscription: call('deleteSubscription', 'id'),
     refreshSubscription: call('refreshSubscription', 'id'),
     refreshAll: call('refreshAll'),
+    refreshProgress: call('refreshProgress', 'token'),
+    cancelRefresh: call('cancelRefresh', 'token'),
     replaceServers: call('replaceServers', 'subscription_id', 'servers'),
     addManualServer: call('addManualServer', 'server'),
     setFavorite: call('setFavorite', 'id', 'favorite'),
@@ -242,7 +256,6 @@ export function createApi(rpc: LuCIRpc) {
     setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),
     internetTest: call('internetTest'),
     testLatency: call('testLatency', 'id'),
-    clearLogs: call('clearLogs'),
     firefoxStatus: call('firefoxStatus'),
     firefoxLocations: call('firefoxLocations'),
     firefoxPower: call('firefoxPower', 'on'),

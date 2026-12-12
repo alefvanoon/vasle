@@ -130,6 +130,8 @@ function createApi(rpc) {
         deleteSubscription: call('deleteSubscription', 'id'),
         refreshSubscription: call('refreshSubscription', 'id'),
         refreshAll: call('refreshAll'),
+        refreshProgress: call('refreshProgress', 'token'),
+        cancelRefresh: call('cancelRefresh', 'token'),
         replaceServers: call('replaceServers', 'subscription_id', 'servers'),
         addManualServer: call('addManualServer', 'server'),
         setFavorite: call('setFavorite', 'id', 'favorite'),
@@ -145,7 +147,6 @@ function createApi(rpc) {
         setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),
         internetTest: call('internetTest'),
         testLatency: call('testLatency', 'id'),
-        clearLogs: call('clearLogs'),
         firefoxStatus: call('firefoxStatus'),
         firefoxLocations: call('firefoxLocations'),
         firefoxPower: call('firefoxPower', 'on'),
@@ -157,6 +158,11 @@ function createApi(rpc) {
 }
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createView = createView;
+function firefoxLabel(fx) {
+    if (!fx.available)
+        return 'Optional Arman VPN core not installed';
+    return fx.running ? 'Core running' : 'Core stopped';
+}
 /** Builds the Vasle LuCI view with its loader-supplied dependencies. */
 function createView({ view, ui, poll, profile, element, components, resource, api, }) {
     const { node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element);
@@ -170,6 +176,54 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
             result.error) {
             throw new Error(String(result.error));
         }
+    }
+    async function waitForRefresh(job) {
+        assertRpcSuccess(job);
+        const token = job.token;
+        if (!token)
+            throw new Error('Subscription update did not start');
+        let progress = await api.refreshProgress(token);
+        assertRpcSuccess(progress);
+        if (progress.running) {
+            const label = text('span', 'Updating subscriptions… ');
+            const cancel = button('Cancel', async () => {
+                try {
+                    assertRpcSuccess(await api.cancelRefresh(token));
+                    label.textContent = 'Update cancelled';
+                }
+                catch {
+                    notify('Could not cancel update', 'error');
+                }
+            });
+            const notice = node('div', {}, [label, cancel]);
+            ui.addNotification(null, notice, 'info');
+            try {
+                while (progress.running) {
+                    label.textContent = `Updated ${progress.results.length} of ${progress.total} subscriptions `;
+                    await new Promise((resolve) => window.setTimeout(resolve, 1500));
+                    progress = await api.refreshProgress(token);
+                    assertRpcSuccess(progress);
+                }
+            }
+            finally {
+                notice.remove();
+            }
+        }
+        if (!Array.isArray(progress.results))
+            throw new Error('Update status unavailable');
+        return progress;
+    }
+    async function refreshOne(id) {
+        const progress = await waitForRefresh(await api.refreshSubscription(id));
+        const result = progress.results[0];
+        assertRpcSuccess(result);
+        if (!result?.count)
+            throw new Error('No servers imported');
+        return {
+            count: result.count,
+            duplicates: result.duplicates || 0,
+            errors: result.invalid || 0,
+        };
     }
     function validSubscriptionId(id) {
         return typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id);
@@ -239,6 +293,7 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                 if (self.statusBadge)
                     self.statusBadge.textContent = status.provider || 'direct';
                 if (self.tab === 'Firefox VPN') {
+                    const requestId = self.signInId;
                     return Promise.all([
                         api.firefoxStatus(),
                         api.firefoxLocations(),
@@ -246,13 +301,20 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                             ? api.firefoxSignInStatus(self.signInId)
                             : Promise.resolve(null),
                     ]).then((fx) => {
+                        if (self.tab !== 'Firefox VPN' || self.signInId !== requestId)
+                            return;
+                        const changed = self.firefox?.available !== fx[0]?.available ||
+                            self.firefox?.signed_in !== fx[0]?.signed_in ||
+                            self.signInStatus?.step !== fx[2]?.step;
                         self.firefox = fx[0] || {};
                         self.locations = fx[1] || { locations: [] };
                         if (fx[2]) {
                             self.signInStatus = fx[2];
                         }
-                        if (self.tab === 'Firefox VPN')
+                        if (changed)
                             self.draw();
+                        else if (self.firefoxStatusLine)
+                            self.firefoxStatusLine.textContent = firefoxLabel(self.firefox);
                     });
                 }
                 if (self.tab === 'Overview')
@@ -543,20 +605,7 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                             };
                         });
                     }
-                    return api.refreshSubscription(savedId).then((response) => {
-                        assertRpcSuccess(response);
-                        const parsed = profile.parseSubscription(response.content);
-                        return api
-                            .replaceServers(savedId, parsed.servers)
-                            .then((updated) => {
-                            assertRpcSuccess(updated);
-                            return {
-                                count: parsed.servers.length,
-                                duplicates: parsed.duplicates,
-                                errors: parsed.errors.length,
-                            };
-                        });
-                    });
+                    return refreshOne(savedId);
                 })
                     .then((result) => {
                     self.editSubscription = null;
@@ -626,6 +675,7 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                     ], button('Update all online subscriptions', () => {
                     api
                         .refreshAll()
+                        .then(waitForRefresh)
                         .then((result) => {
                         assertRpcSuccess(result);
                         const failures = (result.results || []).filter((item) => {
@@ -646,23 +696,7 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
         },
         updateSubscription(sub) {
             const self = this;
-            void this.perform(api
-                .refreshSubscription(sub.id)
-                .then((result) => {
-                assertRpcSuccess(result);
-                const parsed = profile.parseSubscription(result.content);
-                return api
-                    .replaceServers(sub.id, parsed.servers)
-                    .then((updated) => {
-                    assertRpcSuccess(updated);
-                    return {
-                        result: true,
-                        count: parsed.servers.length,
-                        duplicates: parsed.duplicates,
-                    };
-                });
-            })
-                .then((result) => {
+            void this.perform(refreshOne(sub.id).then((result) => {
                 notify('Updated ' +
                     sub.name +
                     ': ' +
@@ -972,13 +1006,9 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
             const password = input('Firefox Account password', '', 'password', {
                 autocomplete: 'new-password',
             });
-            const status = fx.available
-                ? fx.running
-                    ? 'Core running'
-                    : 'Core stopped'
-                : 'Optional Arman VPN core not installed';
+            this.firefoxStatusLine = text('p', firefoxLabel(fx), 'vpn-status-line');
             const body = [
-                text('p', status, 'vpn-status-line'),
+                this.firefoxStatusLine,
                 text('p', fx.message ||
                     fx.error ||
                     'The Arman core provides the Firefox VPN proxy and account session.', 'vpn-muted'),
@@ -1578,11 +1608,10 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                         })
                             .catch(() => notify('Could not load service logs', 'error'));
                     }),
-                    button('Clear system log buffer', () => {
-                        if (confirm('This clears the shared system log buffer for all services. Continue?')) {
-                            void self.perform(api.clearLogs(), 'System log buffer cleared');
-                        }
-                    }, 'cbi-button-negative'),
+                    button('Hide displayed logs', () => {
+                        self.logResult = undefined;
+                        self.draw();
+                    }),
                     node('pre', { class: 'vpn-log' }, [logText || 'No logs loaded.']),
                 ]),
                 card('Support information', [

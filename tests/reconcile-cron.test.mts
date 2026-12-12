@@ -15,7 +15,7 @@ const packageRecipe = fs.readFileSync(
   'utf8'
 );
 
-function runReconcile(enabled: boolean, monitor = false) {
+function runReconcile(enabled: boolean, monitor = false, cronExit = 0) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vasle-cron-test-'));
   const cronDir = path.join(root, 'etc/crontabs');
   const mockBin = path.join(root, 'bin');
@@ -44,7 +44,7 @@ function runReconcile(enabled: boolean, monitor = false) {
   );
   fs.chmodSync(uci, 0o700);
   const cronInit = path.join(root, 'cron-init');
-  fs.writeFileSync(cronInit, '#!/bin/sh\nexit 0\n', {mode: 0o700});
+  fs.writeFileSync(cronInit, `#!/bin/sh\nexit ${cronExit}\n`, {mode: 0o700});
   let script = source
     .replaceAll('/etc/crontabs', cronDir)
     .replaceAll('/etc/init.d/cron', cronInit);
@@ -210,4 +210,8 @@ test('tunnel monitoring has one independent, removable cron job', () => {
   assert.ok(enabled.finalCron.includes('call luci.vasle healthCheck'));
   assert.ok(!runReconcile(true).finalCron.includes('healthCheck'));
   assert.ok(!runPackagePostrm().finalCron.includes('healthCheck'));
+});
+
+test('reports failure when cron cannot activate monitoring', () => {
+  assert.equal(runReconcile(false, true, 1).result.status, 1);
 });

@@ -15,33 +15,32 @@ function functionBody(name: string) {
   return match[0];
 }
 
-test('losing an active selected Xray profile safely stops interception and returns to direct mode', () => {
-  const guard = functionBody('stopXrayBeforeSelectionLoss');
-  assert.ok(
-    guard.indexOf('stopTransparentProxy()') <
-      guard.indexOf("setSetting('provider', 'direct')")
+test('selection loss cannot stop the VPN or release LAN protection', () => {
+  const guard = functionBody('checkSelectionLoss');
+  assert.match(guard, /network.state == 'inactive'/);
+  assert.match(guard, /provider == 'direct'/);
+  assert.doesNotMatch(
+    guard,
+    /stopTransparentProxy|releaseProtection|setSetting/
   );
-  assert.match(guard, /setSetting\('autoconnect', '0'\)/);
-  assert.match(guard, /syncBootProvider\('direct'\)/);
 });
 
 test('subscription deletion checks whether it removes the selected server before persisting', () => {
   const remove = functionBody('deleteSubscription');
   assert.ok(
-    remove.indexOf('selectedRemoved') <
-      remove.indexOf('stopXrayBeforeSelectionLoss()')
+    remove.indexOf('selectedRemoved') < remove.indexOf('checkSelectionLoss()')
   );
   assert.ok(
-    remove.indexOf('stopXrayBeforeSelectionLoss()') <
+    remove.indexOf('checkSelectionLoss()') <
       remove.indexOf('saveJson(DATA_FILE, data)')
   );
 });
 
-test('subscription replacement preserves a selected ID or stops Xray before choosing a replacement', () => {
+test('subscription replacement preserves a selected ID or checks safety before saving a replacement', () => {
   const replace = functionBody('replaceServers');
   assert.match(replace, /selectionRetained/);
   assert.ok(
-    replace.indexOf('stopXrayBeforeSelectionLoss()') <
+    replace.indexOf('checkSelectionLoss()') <
       replace.indexOf('saveJson(DATA_FILE, data)')
   );
   assert.match(replace, /if \(!selectionRetained\)/);

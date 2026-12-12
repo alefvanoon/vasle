@@ -6,7 +6,7 @@ cat <<'UCODE'
 let cfg = { monitor: true, enabled: true, provider: 'xray', fallback: 'backup', started_at: 10, strict_dns: true };
 let selected = 'first', stored = {}, probes = [], attempts = 0, clock = 1000, active = true;
 function settings() { return cfg; }
-function loadData() { return {selected_server: selected, servers: [{id: selected}]}; }
+function loadData() { return {selected_server: selected, servers: [{id: selected}, {id: 'backup'}]}; }
 function validId(id) { return !!id; }
 function validServer(server) { return true; }
 function readJson(path, fallback) { return stored; }
@@ -61,6 +61,10 @@ active = false;
 clock += 300;
 tick(); tick(); tick();
 assert(active && stored.status == 'Routing restarted');
+cfg.fallback = 'deleted';
+clock += 300;
+tick(); tick(); tick();
+assert(stored.status == 'Xray restarted');
 cfg.enabled = false;
 let last = stored.checked;
 tick();

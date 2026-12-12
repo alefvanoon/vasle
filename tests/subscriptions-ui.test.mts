@@ -9,8 +9,6 @@ const source = fs.readFileSync(
   'utf8'
 );
 const calls: Array<{method: string; args: unknown[]}> = [];
-const vlessLink =
-  'vless://11111111-2222-4333-8444-555555555555@example.com:443?type=tcp#Smoke';
 let statusUnavailable = false;
 let saveResponse: {result: boolean} | number = {result: true};
 
@@ -25,9 +23,11 @@ function rpcStub(options: {method: string}) {
       case 'refreshSubscription':
         return Promise.resolve(
           /^[A-Za-z0-9_-]{1,100}$/.test(String(args[0] || ''))
-            ? {content: vlessLink}
+            ? {token: 'fixture'}
             : {error: 'Invalid subscription ID'}
         );
+      case 'refreshProgress':
+        return Promise.resolve({running: false, results: [{count: 1}]});
       case 'replaceServers':
         return Promise.resolve(
           /^[A-Za-z0-9_-]{1,100}$/.test(String(args[0] || ''))
@@ -278,6 +278,11 @@ test('new subscription sends and reuses a valid ID through refresh', async () =>
   assert.ok(save && refresh);
   assert.match(String(save.args[0]), /^sub-[A-Za-z0-9_-]+$/);
   assert.equal(refresh.args[0], save.args[0]);
+  assert.equal(
+    calls.find((c) => c.method === 'refreshProgress')?.args[0],
+    'fixture'
+  );
+  assert.ok(!calls.some((c) => c.method === 'replaceServers'));
 });
 
 test('does not refresh after the save RPC returns an ubus error code', async () => {
@@ -321,8 +326,13 @@ test('refreshes Firefox account and locations while its tab is open', async () =
   calls.length = 0;
   const instance = newView();
   instance.tab = 'Firefox VPN';
-  instance.draw = () => {};
+  let draws = 0;
+  instance.draw = () => {
+    draws++;
+  };
   await instance.refreshStatus();
+  await instance.refreshStatus();
+  assert.equal(draws, 0);
   assert.ok(calls.some(({method}) => method === 'firefoxStatus'));
   assert.ok(calls.some(({method}) => method === 'firefoxLocations'));
 });

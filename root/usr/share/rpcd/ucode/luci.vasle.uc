@@ -1481,20 +1481,13 @@ function releaseProtection() {
 	return system('/usr/libexec/vasle/network release >/dev/null 2>&1') == 0;
 }
 
-function stopXrayBeforeSelectionLoss() {
+function checkSelectionLoss() {
 	let network = transparentState();
 	if (network.partial)
 		return { error: `Vasle network state is ${network.state}; the selected server was left unchanged` };
-	if (settings().provider != 'xray' && !serviceRunning('vasle-xray') && network.state == 'inactive')
+	if (network.state == 'inactive' && settings().provider == 'direct' && !serviceRunning('vasle-xray'))
 		return { result: true };
-	let stopped = stopTransparentProxy();
-	if (stopped.error)
-		return stopped;
-	if (!setSetting('provider', 'direct') || !setSetting('started_at', 0) || !setSetting('autoconnect', '0'))
-		return { error: 'Xray was stopped safely, but Vasle could not save direct mode after the selected server was removed' };
-	if (!releaseProtection())
-		return { error: 'Selected server removed but LAN protection could not be released' };
-	return syncBootProvider('direct');
+	return { error: 'The active server would be removed. Select another server or disconnect before updating this subscription.' };
 }
 
 function redact(text) {
@@ -1607,21 +1600,7 @@ function status() {
 	};
 }
 
-function refreshSubscription(request) {
-	let id = request.args?.id;
-	if (!validId(id))
-		return { error: 'Invalid subscription ID' };
-	let data = loadData(), sub = null;
-	for (let item in data.subscriptions)
-		if (item.id == id)
-			sub = item;
-	if (!sub || !validSubscriptionUrl(sub.url))
-		return { error: 'Subscription URL is missing or invalid' };
-	let result = fetchSubscription(sub.url, 25);
-	if (!length(result))
-		return { error: 'Subscription download failed or returned an empty feed' };
-	return { id, content: result };
-}
+
 
 function saveSubscription(request) {
 	let args = request.args || {};
@@ -1666,9 +1645,9 @@ function deleteSubscription(request) {
 		if (server.id == data.selected_server && server.subscription_id == id)
 			selectedRemoved = true;
 	if (selectedRemoved) {
-		let stopped = stopXrayBeforeSelectionLoss();
-		if (stopped.error)
-			return stopped;
+		let guard = checkSelectionLoss();
+		if (guard.error)
+			return guard;
 	}
 	data.subscriptions = filter(data.subscriptions, sub => sub.id != id);
 	data.servers = filter(data.servers, server => server.subscription_id != id);
@@ -1695,13 +1674,15 @@ function replaceServers(request) {
 		else
 			otherIds[server.id] = true;
 	let kept = filter(data.servers, server => server.subscription_id != id);
-	let seen = {}, seenIdentity = {};
+	let seen = {}, seenIdentity = {}, accepted = 0;
 	for (let input in args.servers) {
 		let server = cleanServer(input);
 		if (server == null)
 			continue;
 		let key = identity(server), previous = priorIdentity[key];
 		if (previous) server.id = previous.id;
+		else if (exists(prior, server.id) && server.id == data.selected_server)
+			return { error: 'Selected server identity changed. Choose a different server before replacing it.' };
 		if (exists(seen, server.id) || exists(otherIds, server.id) || exists(seenIdentity, key))
 			continue;
 		seen[server.id] = true;
@@ -1711,42 +1692,121 @@ function replaceServers(request) {
 		server.latency = (previous || prior[server.id])?.latency ?? null;
 		server.availability = (previous || prior[server.id])?.availability || 'unknown';
 		push(kept, server);
+		accepted++;
 	}
-	if (!length(kept))
+	if (!accepted)
 		return { error: 'No valid servers were supplied; the previous list was kept' };
 	data.servers = kept;
 	let selectionRetained = !!data.selected_server && length(filter(data.servers, server => server.id == data.selected_server));
 	if (!selectionRetained)
 		data.selected_server = data.servers[0].id;
 	if (!selectionRetained) {
-		let stopped = stopXrayBeforeSelectionLoss();
-		if (stopped.error)
-			return stopped;
+		let guard = checkSelectionLoss();
+		if (guard.error)
+			return guard;
 	}
-	return saveJson(DATA_FILE, data) ? { result: true, count: length(kept) } : { error: 'Could not save server list' };
+	return saveJson(DATA_FILE, data) ? { result: true, count: accepted } : { error: 'Could not save server list' };
+}
+
+const JOB_FILE = PRIVATE_TMP_DIR + '/refresh.json';
+
+function currentJob() {
+	if (!privateTempDirectoryReady()) return {};
+	let job = readJson(JOB_FILE, {});
+	if (job.running && time() - job.updated > 90)
+		return { error: 'Subscription worker timed out' };
+	return job;
+}
+
+function startRefresh(id) {
+	if (!privateTempDirectoryReady()) return { error: 'Private storage unavailable' };
+	if (currentJob().running) return { error: 'A subscription update is already running' };
+	let ids = [];
+	for (let sub in loadData().subscriptions)
+		if ((id ? sub.id == id : sub.enabled !== false) && validSubscriptionUrl(sub.url))
+			push(ids, sub.id);
+	if (id && !length(ids)) return { error: 'Subscription URL is missing or invalid' };
+	let token = trim(readfile('/proc/sys/kernel/random/uuid') || '');
+	let job = { token, ids, results: [], running: !!length(ids), updated: time(), single: !!id };
+	if (!validId(token) || !saveJson(JOB_FILE, job)) return { error: 'Cannot create update job' };
+	if (job.running && system(`/usr/bin/ucode /usr/share/rpcd/ucode/luci.vasle.uc refresh ${shellquote(token)} </dev/null >/dev/null 2>&1 &`) != 0) {
+		unlink(JOB_FILE);
+		return { error: 'Cannot launch subscription worker' };
+	}
+	return { token };
+}
+
+function refreshSubscription(request) {
+	let id = request.args?.id;
+	return validId(id) ? startRefresh(id) : { error: 'Invalid subscription ID' };
 }
 
 function refreshAll() {
-	let data = loadData(), results = [];
-	for (let sub in data.subscriptions) {
-		if (sub.enabled === false || !validSubscriptionUrl(sub.url)) continue;
-		let feed = fetchSubscription(sub.url, 20);
-		if (!length(feed)) {
-			push(results, { id: sub.id, name: sub.name, error: 'Download failed or feed was empty' });
-			continue;
+	return startRefresh(null);
+}
+
+function refreshProgress(request) {
+	let job = currentJob();
+	if (job.error) return job;
+	if (!job.token || job.token != request.args?.token) return { error: 'Update expired or superseded' };
+	return { running: job.running, results: job.results, total: length(job.ids) };
+}
+
+function cancelRefresh(request) {
+	let job = currentJob();
+	if (!job.token || job.token != request.args?.token || !job.running)
+		return { error: 'No matching update in progress' };
+	return unlink(JOB_FILE) ? { result: true } : { error: 'Cannot cancel update' };
+}
+
+// Only rpcd writes the live database. The worker passes a private staging
+// file back through local ubus. This method has no LuCI ACL grant.
+function commitRefresh(request) {
+	let job = currentJob(), token = request.args?.token;
+	if (!job.running || token != job.token) return { error: 'Expired update' };
+	let path = PRIVATE_TMP_DIR + '/stage-' + token;
+	let stage = readJson(path, {});
+	unlink(path);
+	let id = job.ids[length(job.results)];
+	if (stage.id != id) return { error: 'Unexpected update' };
+	let result = { id, error: 'Subscription changed during update' };
+	for (let sub in loadData().subscriptions) {
+		if (sub.id != id || sub.url != stage.url || (!job.single && sub.enabled === false)) continue;
+		if (stage.error) result = { id, error: stage.error };
+		else {
+			let saved = replaceServers({ args: { subscription_id: id, servers: stage.servers } });
+			result = saved.error ? { id, error: saved.error } :
+				{ id, count: saved.count, duplicates: stage.duplicates, invalid: stage.invalid };
 		}
-		let parsed = parseSubscriptionFeed(feed);
-		if (parsed.error) {
-			push(results, { id: sub.id, name: sub.name, error: parsed.error });
-			continue;
-		}
-		let updated = replaceServers({ args: { subscription_id: sub.id, servers: parsed.servers } });
-		if (updated.error)
-			push(results, { id: sub.id, name: sub.name, error: updated.error });
-		else
-			push(results, { id: sub.id, name: sub.name, count: length(parsed.servers), duplicates: parsed.duplicates, invalid: parsed.invalid });
+		break;
 	}
-	return { results };
+	push(job.results, result);
+	job.running = length(job.results) < length(job.ids);
+	job.updated = time();
+	return { result: saveJson(JOB_FILE, job) };
+}
+
+function runRefresh(token) {
+	while (true) {
+		let job = currentJob();
+		if (!job.running || job.token != token) return;
+		let id = job.ids[length(job.results)], stage = { id };
+		for (let sub in loadData().subscriptions) {
+			if (sub.id != id || !validSubscriptionUrl(sub.url)) continue;
+			let feed = fetchSubscription(sub.url, 20);
+			stage = length(feed) ? parseSubscriptionFeed(feed) : { error: 'Download failed or feed was empty' };
+			stage.id = id;
+			stage.url = sub.url;
+			break;
+		}
+		if (currentJob().token != token) return;
+		let path = PRIVATE_TMP_DIR + '/stage-' + token;
+		if (!saveJson(path, stage)) return;
+		let payload = shellquote(sprintf('%J', { token }));
+		let reply = readCommand(`/usr/bin/ubus call luci.vasle commitRefresh ${payload}`);
+		unlink(path);
+		if (!reply || !json(reply)?.result) return;
+	}
 }
 
 function setFavorite(request) {
@@ -2113,7 +2173,8 @@ function healthCheck() {
 			state.status = ready && init_action('vasle', 'start') == 0 && transparentState().active
 				? 'Routing restarted' : 'Routing recovery failed';
 		}
-		else if (cfg.fallback && cfg.fallback != id) {
+		else if (cfg.fallback && cfg.fallback != id && validId(cfg.fallback) &&
+		         length(filter(data.servers, server => server.id == cfg.fallback && validServer(server)))) {
 			let switched = selectServer({ args: { id: cfg.fallback } });
 			if (switched.error)
 				state.status = 'Fallback activation failed';
@@ -2182,15 +2243,6 @@ function logs() {
 	if (match(date, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/))
 		text += '\n' + (readCommand(`/usr/bin/tail -n 80 ${shellquote(`${ARMAN_DIR}/user-data/logs/arman-vpn-${date}.log`)} 2>/dev/null`));
 	return { lines: split(redact(text), '\n') };
-}
-
-function clearLogs() {
-	if (system('/sbin/logread -c') != 0)
-		return { error: 'Could not clear the shared system log buffer' };
-	let date = trim(readCommand('/bin/date +%F'));
-	if (match(date, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/))
-		atomicWrite(`${ARMAN_DIR}/user-data/logs/arman-vpn-${date}.log`, '');
-	return { result: true, scope: 'system log buffer and current Arman log' };
 }
 
 function firefoxStatus() {
@@ -2263,6 +2315,9 @@ const methods = {
 	saveSubscription: { args: { id: '', name: '', url: '', enabled: true }, call: saveSubscription },
 	deleteSubscription: { args: { id: 'id' }, call: deleteSubscription },
 	refreshSubscription: { args: { id: 'id' }, call: refreshSubscription },
+	refreshProgress: { args: { token: '' }, call: refreshProgress },
+	cancelRefresh: { args: { token: '' }, call: cancelRefresh },
+	commitRefresh: { args: { token: '' }, call: commitRefresh },
 	refreshAll: { call: refreshAll },
 	replaceServers: { args: { subscription_id: '', servers: [] }, call: replaceServers },
 	setFavorite: { args: { id: '', favorite: true }, call: setFavorite },
@@ -2282,7 +2337,6 @@ const methods = {
 	diagnostics: { call: diagnostics },
 	internetTest: { call: internetTest },
 	logs: { call: logs },
-	clearLogs: { call: clearLogs },
 	firefoxStatus: { call: firefoxStatus },
 	firefoxLocations: { call: firefoxLocations },
 	firefoxPower: { args: { on: true }, call: firefoxPower },
@@ -2291,5 +2345,8 @@ const methods = {
 	firefoxSignInAnswer: { args: { id: '', value: '' }, call: firefoxSignInAnswer },
 	firefoxSelectLocation: { args: { country: '' }, call: firefoxSelectLocation }
 };
+
+if (global.ARGV?.[0] == 'refresh' && validId(global.ARGV[1]))
+	runRefresh(global.ARGV[1]);
 
 return { 'luci.vasle': methods };
