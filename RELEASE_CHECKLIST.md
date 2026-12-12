@@ -14,7 +14,7 @@ The cleaned main and Dependabot branches passed the restricted-path check. Pull 
 - Verify background refresh, cancellation, stale jobs and cron activation with real rpcd in an isolated OpenWrt environment.
 
 - The source has no license or copyright statement. A provisional license recommendation is documented, but a rights holder must confirm before a license grant or public release.
-- No supported OpenWrt VM/SDK or physical test router is available in this workspace. Installer/package, Ucode/rpcd/procd, Xray, firewall, DNS, and routing integration remain unverified.
+- Offline OpenWrt 25.12.6 x86-64 coverage is limited to disposable fixtures. Full signed SDK builds with dependencies, real rpcd integration, LAN forwarding, WAN recovery and hardware behavior still need verification.
 - The in-app Vasle/Xray software updaters, validated restore/repair, persistent operation progress, and tested rollback flows are not implemented. CLI commands report unavailable operations honestly.
 - `install.sh` restores backed-up settings on a detected package-manager failure or trapped signal, but cannot repair package-manager state after power loss or a crash that prevents the shell trap from running.
 - The installer warns about an existing `/etc/init.d/xray` service and does not stop it. Conflict handling and service ownership still need an OpenWrt target test.
@@ -52,6 +52,7 @@ The cleaned main and Dependabot branches passed the restricted-path check. Pull 
 - [ ] Network status distinguishes active/inactive/transitional/unhealthy state; host tests cover ownership checks, but helper behavior on a target kernel remains unverified.
 - [ ] Managed Xray shutdown refuses procd instance deletion until network cleanup succeeds; host harness covers this behavior, but the custom rc.common/procd wrapper must be tested on supported OpenWrt targets.
 - [x] OpenWrt 25.12.6 x86-64 offline VM preserved startup preferences across two boots and a failed restart. Manual stop cleared the enabled flag.
+- [x] The same guest installed, upgraded and removed signed fixture APKs, preserved an edited UCI setting, checked a BusyBox backup and exercised service lock contention. These packages omit SDK dependency metadata and default wrappers.
 - [x] Offline x86-64 VM installed and replaced the LAN guard, retained it during network cleanup, removed it on release, and routed a loopback probe through Xray.
 - [ ] Verify strict LAN DNS and the kill switch with client traffic, including DNS to private resolvers, crash, offload, rollback and explicit disconnect.
 - [ ] Verify that Xray reconnects and routing activates after reboot with a valid selected server.

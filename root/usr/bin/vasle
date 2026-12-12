@@ -18,6 +18,7 @@ Commands:
   enable|disable     Enable or disable connect-on-boot
   version            Show the installed Vasle package version
   backup             Create a protected configuration backup
+  check-backup FILE  Check archive paths and structure without extracting
   check-update       Check Vasle update availability (not available in this prerelease)
   update             Update Vasle (not available in this prerelease)
   update xray        Update Xray Core (not available in this prerelease)
@@ -64,10 +65,18 @@ backup() {
 	[ ! -e "$archive" ] && [ ! -L "$archive" ] || fail 'backup file already exists'
 	tmp=$(mktemp "$backup_dir/.vasle-backup.XXXXXX") || fail 'could not create private backup staging file'
 	trap 'rm -f "$tmp"' EXIT HUP INT TERM
-	if ! tar -czf "$tmp" -C / etc/config/vasle etc/vasle; then
+	set -- etc/config/vasle etc/vasle/data.json
+	if [ -e /etc/vasle/xray.json ] || [ -L /etc/vasle/xray.json ]; then
+		set -- "$@" etc/vasle/xray.json
+	fi
+	for item in "$@"; do
+		[ -f "/$item" ] && [ ! -L "/$item" ] || fail 'unsafe or missing backup input'
+	done
+	if ! tar -czf "$tmp" -C / "$@"; then
 		rm -f "$tmp"
 		fail 'backup archive creation failed'
 	fi
+	ucode /usr/share/vasle/check-backup.uc < "$tmp" >/dev/null 2>&1 || fail 'backup structure validation failed'
 	chmod 600 "$tmp" || fail 'could not protect backup archive'
 	mv -f "$tmp" "$archive" || fail 'could not save backup archive'
 	trap - EXIT HUP INT TERM
@@ -145,6 +154,10 @@ case "$command_name" in
 		IFS= read -r installed_version </usr/share/vasle/VERSION || true
 		[ -n "$installed_version" ] || fail 'installed version metadata is empty'
 		printf 'Vasle %s\n' "$installed_version"
+		;;
+	check-backup)
+		[ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'usage: vasle check-backup FILE'
+		ucode /usr/share/vasle/check-backup.uc < "$1" 2>/dev/null || fail 'backup structure validation failed'
 		;;
 	backup)
 		[ "$#" -eq 0 ] || fail 'backup does not accept arguments'

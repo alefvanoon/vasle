@@ -183,6 +183,7 @@ define Package/luci-app-vasle/install
 	$(INSTALL_CONF) $(VASLE_SOURCE_ROOT)/root/etc/vasle/data.json $(1)/etc/vasle/data.json
 	$(INSTALL_DIR) $(1)/usr/share/vasle
 	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/VERSION $(1)/usr/share/vasle/VERSION
+	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/vasle/check-backup.uc $(1)/usr/share/vasle/check-backup.uc
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/etc/init.d/vasle $(1)/etc/init.d/vasle

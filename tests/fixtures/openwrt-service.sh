@@ -12,6 +12,8 @@ case "$1" in
 			}
 			local_apk add /tmp/fixture1.apk
 			test -x /usr/libexec/vasle/network
+			archive=$(/usr/bin/vasle backup)
+			/usr/bin/vasle check-backup "$archive"
 			uci set vasle.main.refresh_hours=17
 			uci commit vasle
 			local_apk add /tmp/fixture2.apk
@@ -30,6 +32,7 @@ case "$1" in
 		cp root/etc/init.d/vasle /etc/init.d/
 		cp root/usr/libexec/vasle/network /usr/libexec/vasle/
 		sh tests/health-runtime.sh
+		sh tests/operation-runtime.sh
 		/etc/init.d/vasle enable
 		/etc/init.d/vasle-xray enable
 		sh /tmp/postinst configure

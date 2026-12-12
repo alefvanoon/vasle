@@ -19,7 +19,7 @@ $(file >prerm,$(Package/luci-app-vasle/prerm))
 all: ;
 MAKE
 make -C "$work"
-tar -cf "$work/source.tar" tests/fixtures/openwrt-service.sh tests/health-runtime.sh root/etc/init.d/vasle \
+tar -cf "$work/source.tar" tests/fixtures/openwrt-service.sh tests/health-runtime.sh tests/operation-runtime.sh root/etc/init.d/vasle \
 	root/usr/share/rpcd/ucode/luci.vasle.uc root/etc/init.d/vasle-xray root/etc/config/vasle root/usr/libexec/vasle/network \
 	-C "$work" postinst prerm \
 	-C "$packages" coreutils-9.9-r2.apk coreutils-stat-9.9-r2.apk packages.adb xray-core-26.11.9-r1.apk
@@ -39,7 +39,7 @@ for phase in prepare verify; do
 			printf 'cd /tmp && tar -xf /dev/vdb && sh tests/fixtures/openwrt-service.sh %s; poweroff\r' "$phase"
 			break
 		done
-	) | timeout 140 qemu-system-x86_64 -accel tcg -m 256 -nic none \
+	) | timeout 240 qemu-system-x86_64 -accel tcg -m 256 -nic none \
 		-display none -monitor none -serial stdio -no-reboot \
 		-drive "file=$work/router.img,format=raw,if=virtio" \
 		-drive "file=$work/source.tar,format=raw,if=virtio,readonly=on" \
