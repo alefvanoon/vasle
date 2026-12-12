@@ -18,6 +18,7 @@ const units = [
   'recovery',
   'preferences',
   'firefox',
+  'operations',
   'rpc',
 ];
 const target = 'root/usr/share/rpcd/ucode/luci.vasle.uc';

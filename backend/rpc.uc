@@ -35,6 +35,13 @@ const methods = {
 	firefoxSelectLocation: { args: { country: '' }, call: firefoxSelectLocation }
 };
 
+for (let name in [
+	'setProvider', 'selectServer', 'serviceAction', 'setAutostart', 'setProtection',
+	'healthCheck', 'setRouterProxy', 'saveXrayOptions', 'saveXrayRoutingRule',
+	'firefoxPower', 'firefoxSelectLocation'
+])
+	methods[name].call = exclusiveOperation(methods[name].call);
+
 if (global.ARGV?.[0] == 'refresh' && validId(global.ARGV[1]))
 	runRefresh(global.ARGV[1]);
 

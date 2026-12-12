@@ -2350,6 +2350,28 @@ function firefoxSelectLocation(request) {
 	return armanRequest('POST', '/api/location', { country });
 }
 
+// Acquire once at the RPC boundary. Recovery and provider switches call
+// internal functions directly and retain the same lock throughout rollback.
+function exclusiveOperation(action) {
+	return function(request) {
+		let handle = open('/etc/vasle', 're');
+		if (!handle)
+			return { error: 'Cannot open Vasle settings directory', code: 'storage' };
+		let result;
+		try {
+			if (!handle.lock('xn'))
+				result = { error: 'Another Vasle operation is running. Retry shortly.', code: 'busy' };
+			else
+				result = action(request);
+		}
+		catch (e) {
+			result = { error: 'Vasle operation interrupted. Check service status before retrying.', code: 'interrupted' };
+		}
+		handle.close();
+		return result;
+	};
+}
+
 const methods = {
 	status: { call: dashboardStatus },
 	getData: { call: function() { return publicData(loadData()); } },
@@ -2386,6 +2408,13 @@ const methods = {
 	firefoxSignInAnswer: { args: { id: '', value: '' }, call: firefoxSignInAnswer },
 	firefoxSelectLocation: { args: { country: '' }, call: firefoxSelectLocation }
 };
+
+for (let name in [
+	'setProvider', 'selectServer', 'serviceAction', 'setAutostart', 'setProtection',
+	'healthCheck', 'setRouterProxy', 'saveXrayOptions', 'saveXrayRoutingRule',
+	'firefoxPower', 'firefoxSelectLocation'
+])
+	methods[name].call = exclusiveOperation(methods[name].call);
 
 if (global.ARGV?.[0] == 'refresh' && validId(global.ARGV[1]))
 	runRefresh(global.ARGV[1]);
