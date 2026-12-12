@@ -101,10 +101,7 @@ jobs:
           output="$RUNNER_TEMP/vasle-packages"
           mkdir -p "$sdk" "$source" "$output"
           git archive HEAD VERSION Makefile package/luci-app-vasle htdocs root | tar -x -C "$source"
-          curl --fail --silent --show-error --location --retry 3 \
-            "https://downloads.openwrt.org/releases/$OPENWRT_VERSION/targets/x86/64/$SDK_ARCHIVE" \
-            --output "$RUNNER_TEMP/$SDK_ARCHIVE"
-          printf '%s  %s\n' "$SDK_SHA256" "$RUNNER_TEMP/$SDK_ARCHIVE" | sha256sum --check
+          sh tools/download-sdk.sh "$OPENWRT_VERSION" "$SDK_ARCHIVE" "$SDK_SHA256" "$RUNNER_TEMP/$SDK_ARCHIVE"
           tar -xf "$RUNNER_TEMP/$SDK_ARCHIVE" --strip-components=1 -C "$sdk"
           ln -s "$source/package/luci-app-vasle" "$sdk/package/luci-app-vasle"
           cd "$sdk"
@@ -143,8 +140,8 @@ jobs:
         run: |
           sdk="$RUNNER_TEMP/signing-sdk"
           mkdir "$sdk"
-          curl -fsSL --retry 3 https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst -o "$sdk/sdk.tar.zst"
-          echo "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc  $sdk/sdk.tar.zst" | sha256sum -c -
+          sh tools/download-sdk.sh 25.12.6 openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst \
+            1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc "$sdk/sdk.tar.zst"
           tar -xf "$sdk/sdk.tar.zst" --strip-components=1 -C "$sdk"
           mkdir "$RUNNER_TEMP/signing-tools"
           for tool in apk usign; do
