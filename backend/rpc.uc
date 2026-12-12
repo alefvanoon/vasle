@@ -21,6 +21,7 @@ const methods = {
 	healthCheck: { call: healthCheck },
 	setRouterProxy: { args: { enabled: true }, call: setRouterProxy },
 	setPublicIp: { args: { enabled: true }, call: setPublicIp },
+	setTunnelStats: { args: { enabled: false }, call: setTunnelStats },
 	setAutoUpdate: { args: { enabled: true, hours: 0 }, call: setAutoUpdate },
 	testLatency: { args: { id: '' }, call: testLatency },
 	diagnostics: { call: diagnostics },
@@ -40,7 +41,7 @@ for (let name in [
 	'healthCheck', 'setRouterProxy', 'saveXrayOptions', 'saveXrayRoutingRule',
 	'firefoxPower', 'firefoxSelectLocation', 'saveSubscription', 'deleteSubscription',
 	'replaceServers', 'setFavorite', 'addManualServer', 'testLatency', 'setAutoUpdate',
-	'setPublicIp', 'refreshAll', 'refreshSubscription', 'commitRefresh'
+	'setPublicIp', 'setTunnelStats', 'refreshAll', 'refreshSubscription', 'commitRefresh'
 ])
 	methods[name].call = exclusiveOperation(methods[name].call);
 

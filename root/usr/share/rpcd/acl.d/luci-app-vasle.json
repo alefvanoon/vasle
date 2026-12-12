@@ -35,6 +35,7 @@
 					"setRouterProxy",
 					"setProtection",
 					"setPublicIp",
+					"setTunnelStats",
 					"setAutoUpdate",
 					"testLatency",
 					"internetTest",

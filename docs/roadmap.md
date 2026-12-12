@@ -32,4 +32,5 @@
 - [x] Validate raw backup paths and archive structure without extracting files.
 - [x] Stage settings, validate content and Xray, and test restore rollback after injected failures.
 - [ ] Share signed installation and rollback between CLI and LuCI. Keep app updates, Xray updates and subscriptions independent.
-- [ ] Add per-tunnel traffic measurements and policy controls with isolated egress tests. Label WAN totals separately.
+- [x] Measure Xray proxy outbound bytes separately from WAN totals. Verify nonzero upload and download through an isolated OpenWrt loopback SOCKS hop.
+- [ ] Verify traffic policies and counters with independent IPv4 and IPv6 LAN and WAN endpoints.

@@ -219,6 +219,19 @@ function probeTargets() {
 
 function applyProtection(candidate) {
 	let cfg = settings();
+	if (cfg.tunnel_stats && (!candidate.api || candidate.api.tag == 'vasle-stats')) {
+		candidate.api = { tag: 'vasle-stats', listen: '127.0.0.1:19095', services: [ 'StatsService' ] };
+		candidate.stats = candidate.stats || {};
+		candidate.policy = candidate.policy || {};
+		let policy = candidate.policy.system || {};
+		policy.statsOutboundUplink = true;
+		policy.statsOutboundDownlink = true;
+		candidate.policy.system = policy;
+	} else if (!cfg.tunnel_stats && candidate.api?.tag == 'vasle-stats') {
+		delete candidate.api;
+		delete candidate.policy.system.statsOutboundUplink;
+		delete candidate.policy.system.statsOutboundDownlink;
+	}
 	let targets = probeTargets();
 	let tags = map(targets, t => t.tag);
 	let inbounds = filter(candidate.inbounds || [], inbound => !(inbound.tag in tags));

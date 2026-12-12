@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 {
 cat <<'UCODE'
-function settings() { return { monitor: true, strict_dns: true }; }
+function settings() { return { monitor: true, strict_dns: true, tunnel_stats: true }; }
 UCODE
 sed -n '/^function protectionRules(/,/^function applyXrayOptions(/ { /^function applyXrayOptions(/!p; }' root/usr/share/rpcd/ucode/luci.vasle.uc
 cat <<'UCODE'

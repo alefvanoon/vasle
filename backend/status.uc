@@ -53,10 +53,30 @@ function armanRequest(method, path, body) {
 	}
 }
 
+function tunnelCounters(output) {
+	let response;
+	try { response = json(output); } catch (e) { return null; }
+	if (type(response?.stat) != 'array') return null;
+	let result = {};
+	for (let counter in response.stat) {
+		let key = counter.name == 'outbound>>>proxy>>>traffic>>>uplink' ? 'upload' :
+			counter.name == 'outbound>>>proxy>>>traffic>>>downlink' ? 'download' : null;
+		if (!key) continue;
+		let value = counter.value ?? 0;
+		if (exists(result, key) || !match('' + value, /^[0-9]{1,16}$/) || +value > 9007199254740991) return null;
+		result[key] = +value;
+	}
+	return exists(result, 'upload') && exists(result, 'download') ? result : null;
+}
+
 function status() {
 	let data = loadData();
 	let cfg = settings();
 	let proxy = transparentState();
+	let counters = null;
+	if (cfg.tunnel_stats && cfg.provider == 'xray' && proxy.active && managedXrayRunning() &&
+	    readJson(X_CONFIG, {})?.api?.tag == 'vasle-stats')
+		counters = tunnelCounters(readCommand("/usr/bin/xray api statsquery --server=127.0.0.1:19095 -timeout 1 -pattern 'outbound>>>proxy>>>traffic>>>' 2>/dev/null"));
 	let selected = null;
 	for (let server in data.servers)
 		if (server.id == data.selected_server)
@@ -105,6 +125,8 @@ function status() {
 		transparent_proxy: { running: proxy.active, state: proxy.state, enabled: init_enabled('vasle') },
 		firefox: { available: armanAvailable(), running: serviceRunning('arman-vpn'), enabled: init_enabled('arman-vpn') },
 		traffic: { download: +trim(rx), upload: +trim(tx), interface: device },
+		tunnel_stats: cfg.tunnel_stats,
+		tunnel_traffic: counters,
 		public_ip: publicIP
 	};
 }

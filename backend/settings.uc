@@ -7,6 +7,7 @@ function settings() {
 		strict_dns: c.get('vasle', 'main', 'strict_dns') == '1',
 		kill_switch: c.get('vasle', 'main', 'kill_switch') == '1',
 		monitor: c.get('vasle', 'main', 'monitor') == '1',
+		tunnel_stats: c.get('vasle', 'main', 'tunnel_stats') == '1',
 		fallback: c.get('vasle', 'main', 'fallback') || '',
 		proxy_router: c.get('vasle', 'main', 'proxy_router') == '1',
 		refresh_hours: +(c.get('vasle', 'main', 'refresh_hours') || 6),

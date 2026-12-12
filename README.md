@@ -99,6 +99,12 @@ make check
 
 See the [development guide](docs/development.md) for test coverage and the [changelog](CHANGELOG.md) for project changes.
 
+## Tunnel counters
+
+Disconnect Vasle and open **Settings → Tunnel traffic** to enable counters. When connected to Xray, Overview reports the proxy outbound's upload and download since Xray started. These totals include health probes and reset on process restart. WAN counters cover the whole interface. Missing tunnel data appears as unavailable.
+
+The option defaults to off. Enabling it lets local processes query Xray's statistics service on `127.0.0.1:19095`. Leave it off if local processes are untrusted or the port is in use. The setting takes effect on the next connection.
+
 ## License
 
 Copyright © 2026 Vasle contributors. Vasle is licensed under the [GNU General Public License, version 3 or later](LICENSE) (GPL-3.0-or-later). See [licensing and dependencies](docs/licensing.md).

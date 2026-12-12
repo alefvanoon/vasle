@@ -164,6 +164,7 @@ function settings() {
 		strict_dns: c.get('vasle', 'main', 'strict_dns') == '1',
 		kill_switch: c.get('vasle', 'main', 'kill_switch') == '1',
 		monitor: c.get('vasle', 'main', 'monitor') == '1',
+		tunnel_stats: c.get('vasle', 'main', 'tunnel_stats') == '1',
 		fallback: c.get('vasle', 'main', 'fallback') || '',
 		proxy_router: c.get('vasle', 'main', 'proxy_router') == '1',
 		refresh_hours: +(c.get('vasle', 'main', 'refresh_hours') || 6),
@@ -712,6 +713,19 @@ function probeTargets() {
 
 function applyProtection(candidate) {
 	let cfg = settings();
+	if (cfg.tunnel_stats && (!candidate.api || candidate.api.tag == 'vasle-stats')) {
+		candidate.api = { tag: 'vasle-stats', listen: '127.0.0.1:19095', services: [ 'StatsService' ] };
+		candidate.stats = candidate.stats || {};
+		candidate.policy = candidate.policy || {};
+		let policy = candidate.policy.system || {};
+		policy.statsOutboundUplink = true;
+		policy.statsOutboundDownlink = true;
+		candidate.policy.system = policy;
+	} else if (!cfg.tunnel_stats && candidate.api?.tag == 'vasle-stats') {
+		delete candidate.api;
+		delete candidate.policy.system.statsOutboundUplink;
+		delete candidate.policy.system.statsOutboundDownlink;
+	}
 	let targets = probeTargets();
 	let tags = map(targets, t => t.tag);
 	let inbounds = filter(candidate.inbounds || [], inbound => !(inbound.tag in tags));
@@ -1557,10 +1571,30 @@ function armanRequest(method, path, body) {
 	}
 }
 
+function tunnelCounters(output) {
+	let response;
+	try { response = json(output); } catch (e) { return null; }
+	if (type(response?.stat) != 'array') return null;
+	let result = {};
+	for (let counter in response.stat) {
+		let key = counter.name == 'outbound>>>proxy>>>traffic>>>uplink' ? 'upload' :
+			counter.name == 'outbound>>>proxy>>>traffic>>>downlink' ? 'download' : null;
+		if (!key) continue;
+		let value = counter.value ?? 0;
+		if (exists(result, key) || !match('' + value, /^[0-9]{1,16}$/) || +value > 9007199254740991) return null;
+		result[key] = +value;
+	}
+	return exists(result, 'upload') && exists(result, 'download') ? result : null;
+}
+
 function status() {
 	let data = loadData();
 	let cfg = settings();
 	let proxy = transparentState();
+	let counters = null;
+	if (cfg.tunnel_stats && cfg.provider == 'xray' && proxy.active && managedXrayRunning() &&
+	    readJson(X_CONFIG, {})?.api?.tag == 'vasle-stats')
+		counters = tunnelCounters(readCommand("/usr/bin/xray api statsquery --server=127.0.0.1:19095 -timeout 1 -pattern 'outbound>>>proxy>>>traffic>>>' 2>/dev/null"));
 	let selected = null;
 	for (let server in data.servers)
 		if (server.id == data.selected_server)
@@ -1609,6 +1643,8 @@ function status() {
 		transparent_proxy: { running: proxy.active, state: proxy.state, enabled: init_enabled('vasle') },
 		firefox: { available: armanAvailable(), running: serviceRunning('arman-vpn'), enabled: init_enabled('arman-vpn') },
 		traffic: { download: +trim(rx), upload: +trim(tx), interface: device },
+		tunnel_stats: cfg.tunnel_stats,
+		tunnel_traffic: counters,
 		public_ip: publicIP
 	};
 }
@@ -2237,6 +2273,19 @@ function healthCheck() {
 	return saveJson(path, state) ? { result: true } : { error: 'Could not record tunnel health' };
 }
 
+function setTunnelStats(request) {
+	let enabled = request.args.enabled;
+	if (type(enabled) != 'bool')
+		return { error: 'Invalid tunnel counter setting' };
+	let cfg = settings();
+	if (cfg.provider != 'direct' || cfg.enabled || managedXrayRunning() || transparentState().state != 'inactive')
+		return { error: 'Disconnect Vasle before changing tunnel counters' };
+	let config = xrayConfig()?.config;
+	if (enabled && config?.api && config.api.tag != 'vasle-stats')
+		return { error: 'Existing Xray API settings prevent enabling tunnel counters' };
+	return setSetting('tunnel_stats', enabled ? '1' : '0') ? { result: true } : { error: 'Could not save tunnel counter setting' };
+}
+
 function setRouterProxy(request) {
 	let enabled = request.args?.enabled;
 	if (type(enabled) != 'bool')
@@ -2395,6 +2444,7 @@ const methods = {
 	healthCheck: { call: healthCheck },
 	setRouterProxy: { args: { enabled: true }, call: setRouterProxy },
 	setPublicIp: { args: { enabled: true }, call: setPublicIp },
+	setTunnelStats: { args: { enabled: false }, call: setTunnelStats },
 	setAutoUpdate: { args: { enabled: true, hours: 0 }, call: setAutoUpdate },
 	testLatency: { args: { id: '' }, call: testLatency },
 	diagnostics: { call: diagnostics },
@@ -2414,7 +2464,7 @@ for (let name in [
 	'healthCheck', 'setRouterProxy', 'saveXrayOptions', 'saveXrayRoutingRule',
 	'firefoxPower', 'firefoxSelectLocation', 'saveSubscription', 'deleteSubscription',
 	'replaceServers', 'setFavorite', 'addManualServer', 'testLatency', 'setAutoUpdate',
-	'setPublicIp', 'refreshAll', 'refreshSubscription', 'commitRefresh'
+	'setPublicIp', 'setTunnelStats', 'refreshAll', 'refreshSubscription', 'commitRefresh'
 ])
 	methods[name].call = exclusiveOperation(methods[name].call);
 

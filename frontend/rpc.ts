@@ -10,6 +10,8 @@ export interface RouterStatus {
   transparent_proxy?: {running?: boolean; state?: string};
   firefox?: {running?: boolean; country?: string};
   traffic?: {download?: number; upload?: number};
+  tunnel_stats?: boolean;
+  tunnel_traffic?: {download: number; upload: number} | null;
   uptime_seconds?: number;
   autoconnect?: boolean;
   proxy_router?: boolean;
@@ -198,6 +200,7 @@ type RpcMethods = {
   ];
   setRouterProxy: [[enabled: boolean], RpcResult];
   setPublicIp: [[enabled: boolean], RpcResult];
+  setTunnelStats: [[enabled: boolean], RpcResult];
   setAutoUpdate: [[enabled: boolean, hours: number], RpcResult];
   internetTest: [
     [],
@@ -281,6 +284,7 @@ export function createApi(rpc: LuCIRpc) {
     ),
     setRouterProxy: call('setRouterProxy', 'enabled'),
     setPublicIp: call('setPublicIp', 'enabled'),
+    setTunnelStats: call('setTunnelStats', 'enabled'),
     setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),
     internetTest: call('internetTest'),
     testLatency: call('testLatency', 'id'),

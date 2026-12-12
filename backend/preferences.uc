@@ -1,3 +1,16 @@
+function setTunnelStats(request) {
+	let enabled = request.args.enabled;
+	if (type(enabled) != 'bool')
+		return { error: 'Invalid tunnel counter setting' };
+	let cfg = settings();
+	if (cfg.provider != 'direct' || cfg.enabled || managedXrayRunning() || transparentState().state != 'inactive')
+		return { error: 'Disconnect Vasle before changing tunnel counters' };
+	let config = xrayConfig()?.config;
+	if (enabled && config?.api && config.api.tag != 'vasle-stats')
+		return { error: 'Existing Xray API settings prevent enabling tunnel counters' };
+	return setSetting('tunnel_stats', enabled ? '1' : '0') ? { result: true } : { error: 'Could not save tunnel counter setting' };
+}
+
 function setRouterProxy(request) {
 	let enabled = request.args?.enabled;
 	if (type(enabled) != 'bool')

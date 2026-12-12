@@ -423,6 +423,22 @@ export function createView({
         ),
         this.statCard('WAN download', this.formatBytes(stats.download)),
         this.statCard('WAN upload', this.formatBytes(stats.upload)),
+        ...(s.tunnel_stats
+          ? [
+              this.statCard(
+                'Tunnel download since Xray start',
+                s.tunnel_traffic
+                  ? this.formatBytes(s.tunnel_traffic.download)
+                  : 'Unavailable'
+              ),
+              this.statCard(
+                'Tunnel upload since Xray start',
+                s.tunnel_traffic
+                  ? this.formatBytes(s.tunnel_traffic.upload)
+                  : 'Unavailable'
+              ),
+            ]
+          : []),
       ]);
       const quick = card('Quick controls', [
         connection,
@@ -1225,6 +1241,7 @@ export function createView({
       const strictDns = toggle(s.strict_dns);
       const killSwitch = toggle(s.kill_switch);
       const monitor = toggle(s.monitor);
+      const tunnelStats = toggle(s.tunnel_stats);
       const fallback = select(
         [
           ['', 'Restart only'],
@@ -1340,6 +1357,20 @@ export function createView({
               'Protection settings saved'
             );
           }),
+        ]),
+        card('Tunnel traffic', [
+          field('Count Xray proxy traffic', tunnelStats),
+          text(
+            'p',
+            'Change while disconnected. On the next connection, local processes can read Xray statistics on 127.0.0.1:19095. Counters reset when Xray restarts.',
+            'vpn-muted'
+          ),
+          button('Save tunnel counters', () =>
+            self.perform(
+              api.setTunnelStats(tunnelStats.value === '1'),
+              'Tunnel counter setting saved'
+            )
+          ),
         ]),
         card('Router traffic', [
           field('Route router traffic through Xray', routerProxy),

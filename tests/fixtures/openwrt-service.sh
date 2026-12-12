@@ -82,7 +82,7 @@ case "$1" in
 		uhttpd -f -p 127.0.0.1:19093 -h /tmp/health-www &
 		web=$!
 		{
-			echo 'function settings() { return {monitor:true, strict_dns:true}; }'
+			echo 'function settings() { return {monitor:true, strict_dns:true, tunnel_stats:true}; }'
 			sed -n '/^function protectionRules(/,/^function applyXrayOptions(/ { /^function applyXrayOptions(/!p; }' root/usr/share/rpcd/ucode/luci.vasle.uc
 			cat <<'UCODE'
 let candidate = {
@@ -117,6 +117,12 @@ UCODE
 		done
 		grep -qx healthy /tmp/health-result
 		printf 'GET /check HTTP/1.0\r\nHost: localhost\r\n\r\n' | nc 127.0.0.1 19094 | grep -qx healthy
+		xray api statsquery --server=127.0.0.1:19095 -timeout 2 -pattern 'outbound>>>proxy>>>traffic>>>' >/tmp/counters.json
+		{
+			echo "import { readfile } from 'fs';"
+			sed -n '/^function tunnelCounters(/,/^}/p' root/usr/share/rpcd/ucode/luci.vasle.uc
+			echo "let counts = tunnelCounters(readfile('/tmp/counters.json')); assert(counts.upload > 0 && counts.download > 0);"
+		} | ucode - || { cat /tmp/counters.json; exit 1; }
 		kill "$probe" "$web"
 		echo "Xray loopback probe passed"
 		uci set vasle.main.enabled=1

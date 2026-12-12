@@ -12,7 +12,7 @@ function validServer(server) { return true; }
 function readJson(path, fallback) { return stored; }
 function saveJson(path, state) { stored = state; return true; }
 function serviceRunning(name) { return active; }
-function transparentState() { return { active, partial: false }; }
+function transparentState() { return { active, partial: false, state: active ? 'active' : 'inactive' }; }
 function readCommand(command) {
 	assert(index(command, '--connect-to connectivitycheck.gstatic.com:443:127.0.0.1:19091') >= 0 ||
 	       index(command, '--connect-to cp.cloudflare.com:443:127.0.0.1:19094') >= 0);
@@ -23,9 +23,40 @@ function init_action(service, action) { attempts++; active = true; return 0; }
 function waitManagedXray() { return true; }
 UCODE
 sed -n '/^function protectionRules(/,/^function applyXrayOptions(/ { /^function applyXrayOptions(/!p; }' root/usr/share/rpcd/ucode/luci.vasle.uc
+sed -n '/^function tunnelCounters(/,/^}/p' root/usr/share/rpcd/ucode/luci.vasle.uc
+cat <<'UCODE'
+function managedXrayRunning() { return active; }
+function setSetting(key, value) { cfg[key] = value == '1'; return true; }
+function xrayConfig() { return null; }
+UCODE
 sed -n '/^function tunnelHealthy(/,/^function setRouterProxy(/ { /^function setRouterProxy(/!p; }' root/usr/share/rpcd/ucode/luci.vasle.uc | sed 's/let now = time()/let now = clock/'
 cat <<'UCODE'
 let candidate = { inbounds: [{tag:'vasle-transparent'}], routing: {rules:[{outboundTag:'direct'}]} };
+assert(setTunnelStats({args:{enabled:true}}).error);
+assert(setTunnelStats({args:{enabled:'1'}}).error);
+let up = { name:'outbound>>>proxy>>>traffic>>>uplink', value:'123' };
+let down = { name:'outbound>>>proxy>>>traffic>>>downlink', value:234 };
+let direct = { name:'outbound>>>direct>>>traffic>>>uplink', value:999 };
+function counts(items) { return tunnelCounters(sprintf('%J', {stat:items})); }
+assert(counts([up, direct, down]).upload == 123 && counts([down, up]).download == 234);
+assert(!counts([up, direct]) && !counts([down, down, up]) && !tunnelCounters('broken'));
+up.value = -1;
+assert(!counts([down, up]));
+applyProtection(candidate);
+assert(!candidate.api);
+cfg.tunnel_stats = true;
+candidate.policy = {system:{statsInboundUplink:true}};
+applyProtection(candidate);
+assert(candidate.api.listen == '127.0.0.1:19095' && candidate.api.services[0] == 'StatsService');
+assert(candidate.policy.system.statsOutboundDownlink && candidate.policy.system.statsOutboundUplink);
+cfg.tunnel_stats = false;
+applyProtection(candidate);
+assert(!candidate.api && candidate.policy.system.statsInboundUplink && !candidate.policy.system.statsOutboundUplink);
+candidate.api = {tag:'other'};
+cfg.tunnel_stats = true;
+applyProtection(candidate);
+assert(candidate.api.tag == 'other');
+cfg.tunnel_stats = false;
 applyProtection(candidate);
 applyProtection(candidate);
 assert(length(candidate.inbounds) == 3 && candidate.inbounds[1].listen == '127.0.0.1');
@@ -74,6 +105,10 @@ cfg.enabled = false;
 let last = stored.checked;
 tick();
 assert(last == stored.checked);
+active = false;
+cfg.provider = 'direct';
+assert(setTunnelStats({args:{enabled:true}}).result && cfg.tunnel_stats);
+assert(setTunnelStats({args:{enabled:false}}).result && !cfg.tunnel_stats);
 print('Protection and health scenarios passed\n');
 UCODE
 } | "${UCODE:-ucode}" -
