@@ -124,6 +124,7 @@ export function createView({
   api,
 }: Dependencies) {
   const {
+    navigation,
     node,
     text,
     button,
@@ -306,7 +307,12 @@ export function createView({
                 self.firefoxStatusLine.textContent = firefoxLabel(self.firefox);
             });
           }
-          if (self.tab === 'Overview') self.draw();
+          if (self.tab === 'Overview') {
+            const panel = self.root?.querySelector?.('.vpn-content');
+            if (!panel) self.draw();
+            else if (!panel.contains(document.activeElement))
+              panel.replaceWith(self.renderOverview());
+          }
           return;
         })
         .catch(() => {
@@ -387,20 +393,11 @@ export function createView({
         ]),
         this.statusBadge,
       ]);
-      const tabs = node(
-        'nav',
-        {class: 'vpn-tabs', 'aria-label': 'Vasle sections'},
-        nav.map((name) => {
-          return button(
-            name,
-            () => {
-              self.tab = name;
-              self.draw();
-            },
-            self.tab === name ? 'vpn-tab-active' : ''
-          );
-        })
-      );
+      const tabs = navigation(nav, self.tab, (name) => {
+        self.tab = name;
+        self.draw();
+        self.root.querySelector<HTMLButtonElement>('.vpn-tab-active')?.focus();
+      });
       const panel = this.renderTab();
       while (this.root.firstChild) {
         this.root.removeChild(this.root.firstChild);

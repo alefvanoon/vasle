@@ -11,6 +11,7 @@ const exports = {};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createComponents = createComponents;
 function createComponents(element) {
+    const translate = typeof _ === 'function' ? _ : (label) => label;
     function node(tag, attrs, children) {
         return element(tag, attrs || {}, children || []);
     }
@@ -20,18 +21,18 @@ function createComponents(element) {
         ]);
     }
     function button(label, fn, cls, attrs) {
-        return node('button', Object.assign({ class: 'cbi-button ' + (cls || ''), click: fn, type: 'button' }, attrs || {}), [label]);
+        return node('button', Object.assign({ class: 'cbi-button ' + (cls || ''), click: fn, type: 'button' }, attrs || {}), [translate(label)]);
     }
     function input(placeholder, value, type, attrs) {
         return node('input', Object.assign({
             class: 'vpn-input',
-            placeholder: placeholder,
+            placeholder: translate(placeholder),
             value: value || '',
             type: type || 'text',
         }, attrs || {}));
     }
     function select(options, value, attrs) {
-        return node('select', Object.assign({ class: 'vpn-input', 'aria-label': 'Select value' }, attrs || {}), options.map((option) => {
+        return node('select', Object.assign({ class: 'vpn-input', 'aria-label': translate('Select value') }, attrs || {}), options.map((option) => {
             const optionAttrs = {
                 value: option[0],
             };
@@ -42,11 +43,17 @@ function createComponents(element) {
         }));
     }
     function field(label, control) {
-        return node('label', { class: 'vpn-field' }, [text('span', label), control]);
+        return node('label', { class: 'vpn-field' }, [
+            text('span', translate(label)),
+            control,
+        ]);
     }
     function card(title, body, extra) {
         return node('section', { class: 'vpn-card' }, [
-            node('div', { class: 'vpn-card-head' }, [text('h3', title), extra || '']),
+            node('div', { class: 'vpn-card-head' }, [
+                text('h3', translate(title)),
+                extra || '',
+            ]),
             node('div', { class: 'vpn-card-body' }, body || []),
         ]);
     }
@@ -97,7 +104,43 @@ function createComponents(element) {
             editor || '',
         ]);
     }
+    function navigation(names, active, selectTab) {
+        return node('nav', { class: 'vpn-tabs', 'aria-label': translate('Vasle sections') }, names.map((name, index) => button(name, () => selectTab(name), active === name ? 'vpn-tab-active' : '', {
+            'aria-current': active === name ? 'page' : 'false',
+            keydown(event) {
+                if (event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.shiftKey)
+                    return;
+                const direction = getComputedStyle(event.currentTarget)
+                    .direction === 'rtl'
+                    ? -1
+                    : 1;
+                let next;
+                switch (event.key) {
+                    case 'Home':
+                        next = 0;
+                        break;
+                    case 'End':
+                        next = names.length - 1;
+                        break;
+                    case 'ArrowLeft':
+                        next = index - direction;
+                        break;
+                    case 'ArrowRight':
+                        next = index + direction;
+                        break;
+                    default:
+                        return;
+                }
+                event.preventDefault();
+                selectTab(names[(next + names.length) % names.length]);
+            },
+        })));
+    }
     return {
+        navigation,
         node,
         text,
         button,
@@ -139,12 +182,21 @@ exports.createApi = createApi;
 /** Binds LuCI RPC calls using the Vasle method contracts. */
 function createApi(rpc) {
     function call(method, ...params) {
-        return rpc.declare({
+        const invoke = rpc.declare({
             object: 'luci.vasle',
             method,
             params,
             expect: {},
         });
+        return async (...args) => {
+            const response = await invoke(...args);
+            if (!response ||
+                typeof response !== 'object' ||
+                Array.isArray(response)) {
+                throw new Error('Invalid RPC response for ' + method);
+            }
+            return response;
+        };
     }
     return {
         status: call('status'),
@@ -201,7 +253,7 @@ function firefoxLabel(fx) {
 }
 /** Builds the Vasle LuCI view with its loader-supplied dependencies. */
 function createView({ visibleServers, view, ui, poll, profile, element, components, resource, api, }) {
-    const { node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element);
+    const { navigation, node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element);
     function notify(message, type) {
         ui.addNotification(null, text('p', message), type || 'info');
     }
@@ -366,8 +418,13 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                             self.firefoxStatusLine.textContent = firefoxLabel(self.firefox);
                     });
                 }
-                if (self.tab === 'Overview')
-                    self.draw();
+                if (self.tab === 'Overview') {
+                    const panel = self.root?.querySelector?.('.vpn-content');
+                    if (!panel)
+                        self.draw();
+                    else if (!panel.contains(document.activeElement))
+                        panel.replaceWith(self.renderOverview());
+                }
                 return;
             })
                 .catch(() => {
@@ -437,12 +494,11 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                 ]),
                 this.statusBadge,
             ]);
-            const tabs = node('nav', { class: 'vpn-tabs', 'aria-label': 'Vasle sections' }, nav.map((name) => {
-                return button(name, () => {
-                    self.tab = name;
-                    self.draw();
-                }, self.tab === name ? 'vpn-tab-active' : '');
-            }));
+            const tabs = navigation(nav, self.tab, (name) => {
+                self.tab = name;
+                self.draw();
+                self.root.querySelector('.vpn-tab-active')?.focus();
+            });
             const panel = this.renderTab();
             while (this.root.firstChild) {
                 this.root.removeChild(this.root.firstChild);

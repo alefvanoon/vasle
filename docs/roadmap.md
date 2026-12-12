@@ -19,7 +19,8 @@
 
 - [x] Display current subscription refresh counts after reopening LuCI. Expose only aggregate counts in status.
 - [x] Distinguish active routing, fresh verification and failed probes on Overview.
-- [ ] Finish localization and verify mobile, RTL and keyboard navigation in a browser including form drafts during polling.
+- [x] Verify mobile navigation, RTL arrow keys, Home and End, focus and subscription drafts during polling with `sh tests/browser-smoke.sh`. This uses Firefox at 390 × 844 with simulated LuCI services.
+- [ ] Complete translation coverage and catalogs. Shared buttons, fields, placeholders and card headings use LuCI translation lookup. Verify installed catalogs with real LuCI.
 - [x] Restore cancellation controls for ongoing jobs and display final counts after reload.
 - [x] Filter by subscription, favorite and transport, scope bulk operations to visible results and display diagnostic service states.
 

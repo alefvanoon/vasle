@@ -14,7 +14,10 @@ export type CreateElement = <Tag extends keyof HTMLElementTagNameMap>(
   children: Child[]
 ) => HTMLElementTagNameMap[Tag];
 
+declare const _: ((label: string) => string) | undefined;
+
 export function createComponents(element: CreateElement) {
+  const translate = typeof _ === 'function' ? _ : (label: string) => label;
   function node<Tag extends keyof HTMLElementTagNameMap>(
     tag: Tag,
     attrs?: Attributes<HTMLElementTagNameMap[Tag]>,
@@ -45,7 +48,7 @@ export function createComponents(element: CreateElement) {
         {class: 'cbi-button ' + (cls || ''), click: fn, type: 'button'},
         attrs || {}
       ),
-      [label]
+      [translate(label)]
     );
   }
 
@@ -60,7 +63,7 @@ export function createComponents(element: CreateElement) {
       Object.assign(
         {
           class: 'vpn-input',
-          placeholder: placeholder,
+          placeholder: translate(placeholder),
           value: value || '',
           type: type || 'text',
         },
@@ -77,7 +80,7 @@ export function createComponents(element: CreateElement) {
     return node(
       'select',
       Object.assign(
-        {class: 'vpn-input', 'aria-label': 'Select value'},
+        {class: 'vpn-input', 'aria-label': translate('Select value')},
         attrs || {}
       ),
       options.map((option) => {
@@ -93,12 +96,18 @@ export function createComponents(element: CreateElement) {
   }
 
   function field(label: string, control: HTMLElement) {
-    return node('label', {class: 'vpn-field'}, [text('span', label), control]);
+    return node('label', {class: 'vpn-field'}, [
+      text('span', translate(label)),
+      control,
+    ]);
   }
 
   function card(title: string, body: Child[], extra?: HTMLElement) {
     return node('section', {class: 'vpn-card'}, [
-      node('div', {class: 'vpn-card-head'}, [text('h3', title), extra || '']),
+      node('div', {class: 'vpn-card-head'}, [
+        text('h3', translate(title)),
+        extra || '',
+      ]),
       node('div', {class: 'vpn-card-body'}, body || []),
     ]);
   }
@@ -167,7 +176,62 @@ export function createComponents(element: CreateElement) {
     ]);
   }
 
+  function navigation<T extends string>(
+    names: T[],
+    active: T,
+    selectTab: (name: T) => void
+  ) {
+    return node(
+      'nav',
+      {class: 'vpn-tabs', 'aria-label': translate('Vasle sections')},
+      names.map((name, index) =>
+        button(
+          name,
+          () => selectTab(name),
+          active === name ? 'vpn-tab-active' : '',
+          {
+            'aria-current': active === name ? 'page' : 'false',
+            keydown(event: KeyboardEvent) {
+              if (
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey
+              )
+                return;
+              const direction =
+                getComputedStyle(event.currentTarget as HTMLElement)
+                  .direction === 'rtl'
+                  ? -1
+                  : 1;
+              let next;
+              switch (event.key) {
+                case 'Home':
+                  next = 0;
+                  break;
+                case 'End':
+                  next = names.length - 1;
+                  break;
+                case 'ArrowLeft':
+                  next = index - direction;
+                  break;
+                case 'ArrowRight':
+                  next = index + direction;
+                  break;
+                default:
+                  return;
+              }
+              event.preventDefault();
+              selectTab(names[(next + names.length) % names.length]);
+            },
+          }
+        )
+      )
+    );
+  }
+
   return {
+    navigation,
     node,
     text,
     button,

@@ -234,12 +234,23 @@ export function createApi(rpc: LuCIRpc) {
     method: Method,
     ...params: ParameterNames<RpcMethods[Method][0]>
   ) {
-    return rpc.declare<RpcMethods[Method][0], RpcMethods[Method][1]>({
+    const invoke = rpc.declare<RpcMethods[Method][0], RpcMethods[Method][1]>({
       object: 'luci.vasle',
       method,
       params,
       expect: {},
     });
+    return async (...args: RpcMethods[Method][0]) => {
+      const response = await invoke(...args);
+      if (
+        !response ||
+        typeof response !== 'object' ||
+        Array.isArray(response)
+      ) {
+        throw new Error('Invalid RPC response for ' + method);
+      }
+      return response;
+    };
   }
   return {
     status: call('status'),
