@@ -27,7 +27,9 @@ jobs:
           package-manager-cache: false
 
       - name: Run host regression tests
-        run: node --experimental-strip-types --test tests/*.test.mts
+        run: |
+          node --experimental-strip-types tools/build-rpc.mts --check
+          node --experimental-strip-types --test tests/*.test.mts
 
       - name: Install pinned Gitleaks
         shell: bash

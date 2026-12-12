@@ -1613,8 +1613,6 @@ function status() {
 	};
 }
 
-
-
 function saveSubscription(request) {
 	let args = request.args || {};
 	let name = trim(args.name || '');

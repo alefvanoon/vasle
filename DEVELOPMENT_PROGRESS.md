@@ -122,6 +122,10 @@ LuCI resumes active updates via the write-authorized progress RPC. Read-only sta
 
 The slow-child regression reproduced duplicate TERM delivery before the fix. The runner now delegates TERM to stop_child after interception cleanup. Host tests wait for a logged cleanup failure before releasing the fixture, handle already-exited runners and retain the seven-second deadline. `make check` passed 134/134 tests plus syntax and frontend checks. A second parallel `make test` passed. The earlier intermittent timeouts were not conclusively attributed to duplicate delivery. Target procd shutdown remains unverified.
 
+### RPC source separation
+
+Split storage, validation, subscriptions, provider transitions, recovery and related code into ordered source units. `npm run build:rpc` changed only two blank lines in the assembled plugin. Host Ucode provider, health and refresh runtime scenarios passed. The source units share a single runtime scope. Packaged rpcd integration remains pending.
+
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.

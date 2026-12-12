@@ -4,6 +4,7 @@ NODE ?= node
 OPENWRT_BUILDROOT ?=
 
 test:
+	$(NODE) --experimental-strip-types tools/build-rpc.mts --check
 	$(NODE) --experimental-strip-types --test tests/*.test.mts
 
 syntax:

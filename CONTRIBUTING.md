@@ -12,6 +12,8 @@ Vasle is under active development and does not yet have a stable release or appr
 
 ## Verify changes
 
+Edit RPC code under `backend/`. Run `npm run build:rpc` and commit the regenerated `root/usr/share/rpcd/ucode/luci.vasle.uc` alongside the source. These files share one Ucode scope in the order listed in `tools/build-rpc.mts`. Define helpers before their callers. Both rpcd and the subscription worker use the assembled file. Run `npm run build` when changing LuCI too.
+
 Run the checks relevant to your change. The current baseline includes:
 
 ```sh
