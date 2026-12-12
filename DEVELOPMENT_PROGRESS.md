@@ -118,6 +118,10 @@ GNU Make expanded the post-install UCI lookup to an empty string, causing uncond
 
 LuCI resumes active updates via the write-authorized progress RPC. Read-only status retains aggregate results for 15 minutes. Cancelled jobs reject late commits. `sh tests/refresh-runtime.sh` with the cached host Ucode build passed, as did `npm run build`, `make syntax frontend`, `git diff --check` and `node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mts` (133/133). Two parallel `make check` runs each timed out in a different Xray runner shutdown test. Both passed serially. Real rpcd cancellation and browser reload remain unverified.
 
+### Xray shutdown and cleanup retries
+
+The slow-child regression reproduced duplicate TERM delivery before the fix. The runner now delegates TERM to stop_child after interception cleanup. Host tests wait for a logged cleanup failure before releasing the fixture, handle already-exited runners and retain the seven-second deadline. `make check` passed 134/134 tests plus syntax and frontend checks. A second parallel `make test` passed. The earlier intermittent timeouts were not conclusively attributed to duplicate delivery. Target procd shutdown remains unverified.
+
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.

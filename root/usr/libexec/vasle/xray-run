@@ -83,8 +83,11 @@ on_signal() {
 		sleep 2
 	done
 	clear_ready
+	# stop_child already sends TERM and waits before escalating.
 	if [ -n "$XRAY_PID" ] && process_matches; then
-		kill -"$signal" "$XRAY_PID" 2>/dev/null || true
+		if [ "$signal" != TERM ]; then
+			kill -"$signal" "$XRAY_PID" 2>/dev/null || true
+		fi
 		stop_child
 	fi
 	log "Xray runner stopped"

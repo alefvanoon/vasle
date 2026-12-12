@@ -11,7 +11,8 @@ import {
   access,
   symlink,
 } from 'node:fs/promises';
-import {spawn, spawnSync} from 'node:child_process';
+import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
+import {once} from 'node:events';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -193,6 +194,17 @@ async function fixture(options: FixtureOptions = {}) {
   return {root, paths, env};
 }
 
+async function waitForExit(child: ChildProcess, message: string) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const signal = AbortSignal.timeout(7000);
+  try {
+    await once(child, 'exit', {signal});
+  } catch (error) {
+    if (signal.aborted) throw new Error(message);
+    throw error;
+  }
+}
+
 async function waitFor(
   predicate: () => boolean | Promise<boolean>,
   timeoutMs = 4000
@@ -245,6 +257,41 @@ test('procd init script gates startup and configures supervised respawn', () => 
     /stop\(\)[\s\S]*if service_running[\s\S]*procd_kill[\s\S]*else[\s\S]*rm -f "\$READY_FILE"/
   );
   assert.doesNotMatch(initSource, /transparent_proxy|nft|ip rule|ip route/);
+});
+
+test('shutdown sends one TERM after cleanup even if the child is slow to exit', () => {
+  const functions = runnerSource.slice(
+    runnerSource.indexOf('stop_child()'),
+    runnerSource.indexOf('find_xray()')
+  );
+  const result = spawnSync(
+    'sh',
+    [
+      '-c',
+      `
+    set -eu
+    ${functions}
+    XRAY_PID=123
+    stop_network() { echo cleanup; }
+    clear_ready() { echo clear; }
+    process_matches() { return 0; }
+    kill() { echo "$*"; }
+    sleep() { :; }
+    wait() { echo "wait $1"; }
+    log() { :; }
+    on_signal TERM
+  `,
+    ],
+    {encoding: 'utf8'}
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    'cleanup',
+    'clear',
+    '-TERM 123',
+    '-KILL 123',
+    'wait 123',
+  ]);
 });
 
 test('runner checks process identity before signalling the saved PID', () => {
@@ -546,16 +593,9 @@ test('ready marker is published only for the live verified Xray process and is r
   assert.ok(cmdline.includes(fx.paths.primary));
   assert.ok(cmdline.includes(fx.paths.xrayConfig));
 
-  child.kill('SIGTERM');
-  await Promise.race([
-    new Promise((resolve) => child.once('exit', resolve)),
-    new Promise((_, reject) =>
-      setTimeout(
-        () => reject(new Error(`runner did not stop; stderr=${stderr}`)),
-        7000
-      )
-    ),
-  ]);
+  assert.ok(child.kill('SIGTERM'));
+  await waitForExit(child, `runner did not stop; stderr=${stderr}`);
+  assert.equal(child.exitCode, 0);
   assert.equal(
     await waitFor(async () => {
       try {
@@ -605,15 +645,7 @@ test('unexpected Xray exit removes the ready marker', async () => {
     }),
     true
   );
-  await Promise.race([
-    new Promise((resolve) => child.once('exit', resolve)),
-    new Promise((_, reject) =>
-      setTimeout(
-        () => reject(new Error('runner did not exit after Xray crash')),
-        7000
-      )
-    ),
-  ]);
+  await waitForExit(child, 'runner did not exit after Xray crash');
   assert.equal(
     await waitFor(async () => {
       try {
@@ -661,15 +693,7 @@ test('runner retains readiness state when Xray exits and owned-network cleanup f
     }),
     true
   );
-  await Promise.race([
-    new Promise((resolve) => child.once('exit', resolve)),
-    new Promise((_, reject) =>
-      setTimeout(
-        () => reject(new Error('runner did not exit after Xray crash')),
-        7000
-      )
-    ),
-  ]);
+  await waitForExit(child, 'runner did not exit after Xray crash');
   assert.equal(
     await readFile(marker, 'utf8').then((text) => text.includes('pid=')),
     true
@@ -707,8 +731,16 @@ test('runner keeps its Xray child alive until signal cleanup succeeds', async ()
   );
   const xrayPid = Number(ready.pid);
   await writeFile(fx.env.MOCK_NETWORK_FAIL_FILE, 'fail\n', {mode: 0o600});
-  child.kill('SIGTERM');
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.ok(child.kill('SIGTERM'));
+  assert.ok(
+    await waitFor(async () => {
+      const log = await readFile(fx.env.XRAY_LOG_FILE, 'utf8').catch(() => '');
+      return log.includes(
+        'keeping Xray alive until Vasle traffic interception cleanup succeeds'
+      );
+    }),
+    'runner should report failed cleanup before the retry'
+  );
   assert.equal(
     child.exitCode,
     null,
@@ -719,15 +751,8 @@ test('runner keeps its Xray child alive until signal cleanup succeeds', async ()
     'Xray child must remain available to routed traffic'
   );
   await rm(fx.env.MOCK_NETWORK_FAIL_FILE);
-  await Promise.race([
-    new Promise((resolve) => child.once('exit', resolve)),
-    new Promise((_, reject) =>
-      setTimeout(
-        () => reject(new Error('runner did not stop after cleanup recovered')),
-        7000
-      )
-    ),
-  ]);
+  await waitForExit(child, 'runner did not stop after cleanup recovered');
+  assert.equal(child.exitCode, 0);
   assert.equal(
     await waitFor(async () => {
       try {
