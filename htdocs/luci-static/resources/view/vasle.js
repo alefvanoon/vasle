@@ -9,9 +9,336 @@
 {
 const exports = {};
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.translate = translate;
+const persian = {
+    Overview: 'نمای کلی',
+    Subscriptions: 'اشتراک‌ها',
+    'Xray Servers': 'سرورهای Xray',
+    'Firefox VPN': 'وی‌پی‌ان فایرفاکس',
+    Settings: 'تنظیمات',
+    'Logs & Diagnostics': 'گزارش‌ها و عیب‌یابی',
+    'Vasle sections': 'بخش‌های وصله',
+    'Select value': 'انتخاب مقدار',
+    'Manage the router’s VPN providers and Xray servers': 'مدیریت سرویس‌های وی‌پی‌ان روتر و سرورهای Xray',
+    'Connect Xray': 'اتصال به Xray',
+    Disconnect: 'قطع اتصال',
+    'Restart Xray': 'راه‌اندازی مجدد Xray',
+    Provider: 'سرویس‌دهنده',
+    'Selected server': 'سرور انتخاب‌شده',
+    'Public IP': 'آی‌پی عمومی',
+    'Server latency': 'تأخیر سرور',
+    'Xray service': 'سرویس Xray',
+    'Transparent proxy': 'پراکسی شفاف',
+    'LAN protection': 'محافظت شبکه محلی',
+    'Tunnel health': 'سلامت تونل',
+    'WAN download': 'دریافت از WAN',
+    'WAN upload': 'ارسال به WAN',
+    'Tunnel download since Xray start': 'دریافت تونل از شروع Xray',
+    'Tunnel upload since Xray start': 'ارسال تونل از شروع Xray',
+    'Quick controls': 'کنترل‌های سریع',
+    'Connect automatically on router startup': 'اتصال خودکار هنگام راه‌اندازی روتر',
+    'Router status': 'وضعیت روتر',
+    'Subscription name': 'نام اشتراک',
+    'HTTPS subscription URL (optional for pasted feeds)': 'نشانی HTTPS اشتراک (برای محتوای چسبانده‌شده اختیاری است)',
+    Edit: 'ویرایش',
+    Update: 'به‌روزرسانی',
+    Delete: 'حذف',
+    'Add or edit a subscription': 'افزودن یا ویرایش اشتراک',
+    Name: 'نام',
+    'Subscription URL': 'نشانی اشتراک',
+    'Feed contents': 'محتوای اشتراک',
+    'Cancel editing': 'لغو ویرایش',
+    'Saved subscriptions': 'اشتراک‌های ذخیره‌شده',
+    'Update all online subscriptions': 'به‌روزرسانی همه اشتراک‌های آنلاین',
+    'Name, protocol, address or transport': 'نام، پروتکل، نشانی یا روش انتقال',
+    Test: 'آزمایش',
+    'Ping visible servers': 'پینگ سرورهای نمایان',
+    'Connect lowest ping in view': 'اتصال به کمترین پینگ در فهرست',
+    'Xray servers': 'سرورهای Xray',
+    Search: 'جستجو',
+    Subscription: 'اشتراک',
+    Favorites: 'علاقه‌مندی‌ها',
+    'Sort by': 'مرتب‌سازی بر اساس',
+    'Server address': 'نشانی سرور',
+    Port: 'درگاه',
+    'UUID / ID': 'شناسه یا UUID',
+    'TLS server name / SNI': 'نام سرور TLS یا SNI',
+    'REALITY public key (if used)': 'کلید عمومی REALITY (در صورت استفاده)',
+    'VLESS flow (optional)': 'جریان VLESS (اختیاری)',
+    'WebSocket host / authority (optional)': 'میزبان WebSocket (اختیاری)',
+    'Path (optional)': 'مسیر (اختیاری)',
+    'gRPC service name (optional)': 'نام سرویس gRPC (اختیاری)',
+    'Add a manual server or import a link': 'افزودن دستی سرور یا وارد کردن پیوند',
+    Protocol: 'پروتکل',
+    Address: 'نشانی',
+    Transport: 'روش انتقال',
+    Security: 'امنیت',
+    'TLS server name': 'نام سرور TLS',
+    'REALITY public key': 'کلید عمومی REALITY',
+    'VLESS flow': 'جریان VLESS',
+    'WebSocket host': 'میزبان WebSocket',
+    Path: 'مسیر',
+    'gRPC service name': 'نام سرویس gRPC',
+    'Add manual server': 'افزودن دستی سرور',
+    'Firefox Account email': 'ایمیل حساب فایرفاکس',
+    'Firefox Account password': 'گذرواژه حساب فایرفاکس',
+    'Connect Firefox VPN': 'اتصال به وی‌پی‌ان فایرفاکس',
+    'Disconnect Firefox VPN': 'قطع وی‌پی‌ان فایرفاکس',
+    'Country / location': 'کشور یا مکان',
+    'Select location': 'انتخاب مکان',
+    Password: 'گذرواژه',
+    'Sign in': 'ورود',
+    'Sign-in verification': 'تأیید ورود',
+    'Verification response': 'پاسخ تأیید',
+    'Submit response': 'ارسال پاسخ',
+    'Provider and startup': 'سرویس‌دهنده و راه‌اندازی',
+    'Active provider': 'سرویس‌دهنده فعال',
+    'Apply provider': 'اعمال سرویس‌دهنده',
+    'Connect provider on router startup': 'اتصال سرویس هنگام راه‌اندازی روتر',
+    'Save startup setting': 'ذخیره تنظیم راه‌اندازی',
+    'LAN protection and recovery': 'محافظت و بازیابی شبکه محلی',
+    'LAN kill switch': 'مسدودسازی شبکه محلی هنگام قطع تونل',
+    'Strict LAN DNS': 'الزام DNS شبکه محلی',
+    'Monitor Xray and recover': 'پایش و بازیابی Xray',
+    'Fallback server': 'سرور جایگزین',
+    'Save protection settings': 'ذخیره تنظیمات محافظت',
+    'Tunnel traffic': 'ترافیک تونل',
+    'Count Xray proxy traffic': 'شمارش ترافیک پراکسی Xray',
+    'Save tunnel counters': 'ذخیره شمارنده‌های تونل',
+    'Router traffic': 'ترافیک روتر',
+    'Route router traffic through Xray': 'هدایت ترافیک روتر از Xray',
+    'Save & apply router traffic': 'ذخیره و اعمال ترافیک روتر',
+    'Public IP lookup': 'بررسی آی‌پی عمومی',
+    'Display public IP': 'نمایش آی‌پی عمومی',
+    'Save public IP setting': 'ذخیره تنظیم آی‌پی عمومی',
+    'Subscription update schedule': 'زمان‌بندی به‌روزرسانی اشتراک‌ها',
+    'Refresh subscriptions automatically': 'به‌روزرسانی خودکار اشتراک‌ها',
+    'Subscription refresh interval': 'فاصله به‌روزرسانی اشتراک‌ها',
+    'Save subscription schedule': 'ذخیره زمان‌بندی اشتراک‌ها',
+    'Domains (comma-separated)': 'دامنه‌ها (جداشده با کامای انگلیسی)',
+    'IPs / CIDRs (comma-separated)': 'آی‌پی‌ها یا CIDRها (جداشده با کامای انگلیسی)',
+    'Ports / ranges': 'درگاه‌ها یا بازه‌ها',
+    Network: 'شبکه',
+    'Send matching traffic to': 'ارسال ترافیک مطابق قانون به',
+    Remove: 'حذف',
+    'Apply DNS and routing settings': 'اعمال تنظیمات DNS و مسیریابی',
+    'Restore existing Xray DNS and routing': 'بازیابی DNS و مسیریابی فعلی Xray',
+    'Xray DNS and routing': 'DNS و مسیریابی Xray',
+    'DNS transport': 'روش انتقال DNS',
+    'DNS servers': 'سرورهای DNS',
+    'Address query strategy': 'روش جستجوی نشانی',
+    'Domain matching strategy': 'روش تطبیق دامنه',
+    'Add routing rule': 'افزودن قانون مسیریابی',
+    'Protocols (comma-separated)': 'پروتکل‌ها (جداشده با کامای انگلیسی)',
+    'Inbound tags (comma-separated)': 'برچسب‌های ورودی (جداشده با کامای انگلیسی)',
+    'Save rule': 'ذخیره قانون',
+    Cancel: 'لغو',
+    'Service health and connectivity': 'سلامت سرویس و اتصال',
+    'Run DNS and service checks': 'بررسی DNS و سرویس‌ها',
+    'Test internet connection': 'آزمایش اتصال اینترنت',
+    'Traffic interception': 'هدایت ترافیک',
+    'Firefox VPN core': 'هسته وی‌پی‌ان فایرفاکس',
+    'Redacted service logs': 'گزارش‌های پالایش‌شده سرویس',
+    'Load logs': 'بارگیری گزارش‌ها',
+    'Hide displayed logs': 'پنهان کردن گزارش‌ها',
+    'Support information': 'اطلاعات پشتیبانی',
+    'Add subscription and import feed': 'افزودن اشتراک و وارد کردن محتوا',
+    'Save changes and import feed': 'ذخیره تغییرات و وارد کردن محتوا',
+    'Paste a Base64 subscription or vless:// / vmess:// links': 'اشتراک Base64 یا پیوندهای VLESS و VMess را بچسبانید',
+    Enabled: 'فعال',
+    Disabled: 'غیرفعال',
+    Running: 'در حال اجرا',
+    Stopped: 'متوقف',
+    'Direct Internet': 'اینترنت مستقیم',
+    'No server selected': 'سروری انتخاب نشده است',
+    'Opt in from Settings': 'از تنظیمات فعال کنید',
+    'Not tested': 'آزمایش نشده',
+    Unavailable: 'در دسترس نیست',
+    'Check tunnel health': 'سلامت تونل را بررسی کنید',
+    'Firefox VPN running': 'وی‌پی‌ان فایرفاکس در حال اجراست',
+    'Tunnel verified': 'تونل تأیید شد',
+    'Routing active': 'مسیریابی فعال است',
+    'LAN protection armed': 'محافظت شبکه محلی آماده است',
+    'Not connected': 'قطع است',
+    Armed: 'آماده',
+    Off: 'خاموش',
+    Unknown: 'نامشخص',
+    Idle: 'بی‌کار',
+    'Check overdue': 'زمان بررسی گذشته است',
+    'Waiting for first check': 'در انتظار اولین بررسی',
+    'All subscriptions': 'همه اشتراک‌ها',
+    'All servers': 'همه سرورها',
+    'Favorites only': 'فقط علاقه‌مندی‌ها',
+    Latency: 'تأخیر',
+    'Sort servers': 'مرتب‌سازی سرورها',
+    'Restart only': 'فقط راه‌اندازی مجدد',
+    Active: 'فعال',
+    Inactive: 'غیرفعال',
+    'Stopped or unavailable': 'متوقف یا در دسترس نیست',
+    'No logs loaded.': 'گزارشی بارگیری نشده است.',
+    'Status unavailable': 'وضعیت در دسترس نیست',
+    'Update cancelled': 'به‌روزرسانی لغو شد',
+    'Last update': 'آخرین به‌روزرسانی',
+    'Optional Arman VPN core not installed': 'هسته اختیاری Arman VPN نصب نیست',
+    'Core running': 'هسته در حال اجراست',
+    'Core stopped': 'هسته متوقف است',
+    'Could not resume subscription progress': 'ادامه نمایش پیشرفت اشتراک ممکن نشد',
+    'Missing provider': 'سرویس‌دهنده مشخص نیست',
+    'Status unavailable. Last update ': 'وضعیت در دسترس نیست. آخرین به‌روزرسانی ',
+    'Xray restarted': 'Xray دوباره راه‌اندازی شد',
+    'LAN protection is still armed while routing is unavailable. Disconnect to release the rules and allow direct traffic.': 'محافظت شبکه محلی همچنان فعال است و مسیریابی در دسترس نیست. برای برداشتن قوانین و اجازه اتصال مستقیم، اتصال را قطع کنید.',
+    'Vasle cannot verify its firewall and routing state. Disconnect or restart was refused when cleanup could not be confirmed; check Logs & Diagnostics before changing providers.': 'وصله نتوانست وضعیت دیواره آتش و مسیریابی را تأیید کند. به دلیل نامشخص بودن وضعیت پاک‌سازی، قطع اتصال یا راه‌اندازی مجدد انجام نشد. پیش از تغییر سرویس‌دهنده گزارش‌ها و عیب‌یابی را بررسی کنید.',
+    'A Vasle networking operation is still in progress.': 'عملیات شبکه وصله همچنان در حال اجراست.',
+    'Startup connection setting saved': 'تنظیم اتصال هنگام راه‌اندازی ذخیره شد',
+    'Enter a subscription name': 'نام اشتراک را وارد کنید',
+    'Enter a subscription URL or paste a feed': 'نشانی اشتراک را وارد کنید یا محتوای آن را بچسبانید',
+    'Invalid subscription ID': 'شناسه اشتراک نامعتبر است',
+    'The router could not save this subscription': 'روتر نتوانست اشتراک را ذخیره کند',
+    'The router returned an invalid subscription ID': 'روتر شناسه اشتراک نامعتبر برگرداند',
+    'Imported ': 'وارد شد ',
+    'Subscription import failed': 'وارد کردن اشتراک ناموفق بود',
+    'URL saved': 'نشانی ذخیره شد',
+    'Delete this subscription and its servers?': 'این اشتراک و سرورهای آن حذف شوند؟',
+    'Subscription deleted': 'اشتراک حذف شد',
+    'Editing: ': 'در حال ویرایش ',
+    'No subscriptions yet. Add a URL or paste a feed above.': 'هنوز اشتراکی وجود ندارد. نشانی را اضافه کنید یا محتوای اشتراک را در بالا بچسبانید.',
+    'Updated ': 'به‌روزرسانی شد ',
+    'Subscription update failed': 'به‌روزرسانی اشتراک ناموفق بود',
+    'Favorite updated': 'علاقه‌مندی به‌روزرسانی شد',
+    'Favorite ': 'افزودن به علاقه‌مندی‌ها ',
+    'Latency test finished': 'آزمایش تأخیر پایان یافت',
+    'Transport / security': 'روش انتقال و امنیت',
+    'No servers to test': 'سروری برای آزمایش وجود ندارد',
+    'Tested ': 'آزمایش شد ',
+    'Could not refresh server results': 'به‌روزرسانی نتایج سرورها ممکن نشد',
+    'No server responded to ping': 'هیچ سروری به پینگ پاسخ نداد',
+    'Manual server saved': 'سرور دستی ذخیره شد',
+    'Manual profiles stay on the router. Import subscription links from the Subscriptions page.': 'پروفایل‌های دستی روی روتر می‌مانند. پیوندهای اشتراک را از صفحه اشتراک‌ها وارد کنید.',
+    'Fastest location': 'سریع‌ترین مکان',
+    'The Arman core provides the Firefox VPN proxy and account session.': 'هسته آرمان پراکسی و نشست حساب وی‌پی‌ان فایرفاکس را فراهم می‌کند.',
+    'Install and configure the optional Arman VPN core separately before using Firefox VPN.': 'پیش از استفاده از وی‌پی‌ان فایرفاکس، هسته اختیاری Arman VPN را جداگانه نصب و پیکربندی کنید.',
+    'Firefox VPN disconnected': 'وی‌پی‌ان فایرفاکس قطع شد',
+    'Firefox VPN location updated': 'مکان وی‌پی‌ان فایرفاکس به‌روزرسانی شد',
+    'Firefox VPN integration is optional. The core runs a local SOCKS5 proxy on port 10810; this panel does not install it or expose it to WAN.': 'وی‌پی‌ان فایرفاکس اختیاری است. هسته آن یک پراکسی محلی SOCKS5 روی درگاه 10810 اجرا می‌کند. این پنل آن را نصب نمی‌کند و در دسترس WAN قرار نمی‌دهد.',
+    'Sign-in request submitted': 'درخواست ورود ارسال شد',
+    'Sign-in failed': 'ورود ناموفق بود',
+    'Verification code': 'کد تأیید',
+    'Complete the requested verification.': 'تأیید درخواست‌شده را کامل کنید.',
+    'Verification response submitted': 'پاسخ تأیید ارسال شد',
+    'Every hour': 'هر ساعت',
+    'Every 3 hours': 'هر ۳ ساعت',
+    'Every 6 hours': 'هر ۶ ساعت',
+    'Every 12 hours': 'هر ۱۲ ساعت',
+    'Startup setting saved': 'تنظیم راه‌اندازی ذخیره شد',
+    'Only one provider is active at a time. Selecting a provider changes the router’s LAN routing.': 'در هر زمان فقط یک سرویس‌دهنده فعال است. انتخاب سرویس‌دهنده مسیریابی شبکه محلی روتر را تغییر می‌دهد.',
+    'Disconnect before changing these settings. Protection starts when Vasle activates routing and ends on explicit disconnect.': 'پیش از تغییر این تنظیمات اتصال را قطع کنید. محافظت با فعال شدن مسیریابی وصله آغاز می‌شود و با قطع دستی اتصال پایان می‌یابد.',
+    'Blocks direct forwarding to public addresses from the configured LAN, including during Xray failures. Router traffic, private destinations and traffic before activation are outside its scope.': 'ارسال مستقیم از شبکه محلی تعیین‌شده به نشانی‌های عمومی را حتی هنگام خرابی Xray مسدود می‌کند. ترافیک خود روتر، مقصدهای خصوصی و ترافیک پیش از فعال‌سازی مشمول این محدودیت نیستند.',
+    'Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.': 'ابتدا روی دستگاه‌های شبکه، DNS عمومی تنظیم کنید. ترافیک TCP و UDP درگاه ۵۳ از Xray می‌گذرد. درخواست‌های ارسالی به روتر و DNS خصوصی مسدود می‌شوند. ممکن است نام‌های محلی دیگر کار نکنند.',
+    'Checks up to two HTTPS destinations through the proxy every minute. After three failed rounds Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.': 'هر دقیقه حداکثر دو مقصد HTTPS از طریق پراکسی بررسی می‌شوند. پس از سه دور ناموفق، وصله سرور جایگزین را امتحان می‌کند یا Xray را دوباره راه می‌اندازد. فاصله تلاش‌های بازیابی پنج دقیقه است.',
+    'Clients using the router for DNS will lose name resolution. Have you configured public DNS on your clients?': 'دستگاه‌هایی که از DNS روتر استفاده می‌کنند دیگر نمی‌توانند نام‌ها را پیدا کنند. آیا DNS عمومی روی دستگاه‌ها تنظیم شده است؟',
+    'Protection settings saved': 'تنظیمات محافظت ذخیره شد',
+    'Change while disconnected. On the next connection, local processes can read Xray statistics on 127.0.0.1:19095. Counters reset when Xray restarts.': 'هنگام قطع اتصال تغییر دهید. در اتصال بعدی فرایندهای محلی می‌توانند آمار Xray را از 127.0.0.1:19095 بخوانند. با راه‌اندازی مجدد Xray شمارنده‌ها صفر می‌شوند.',
+    'Tunnel counter setting saved': 'تنظیم شمارنده تونل ذخیره شد',
+    'Router traffic setting saved.': 'تنظیم ترافیک روتر ذخیره شد.',
+    'Applies immediately when connected or at the next connection. Proxies outbound TCP and UDP from the router. Local traffic, DNS on port 53, and replies to incoming connections stay direct.': 'در صورت اتصال بلافاصله و در غیر این صورت در اتصال بعدی اعمال می‌شود. ترافیک خروجی TCP و UDP روتر از پراکسی می‌گذرد. ترافیک محلی، DNS درگاه ۵۳ و پاسخ اتصال‌های ورودی مستقیم می‌مانند.',
+    'This sends a request to checkip.amazonaws.com to read the router’s public IP. Continue?': 'برای دریافت آی‌پی عمومی روتر درخواستی به checkip.amazonaws.com ارسال می‌شود. ادامه می‌دهید؟',
+    'Public IP setting saved': 'تنظیم آی‌پی عمومی ذخیره شد',
+    'The lookup stays disabled until you enable it here.': 'تا زمانی که این گزینه را فعال نکنید جستجو غیرفعال می‌ماند.',
+    'Subscription schedule saved': 'زمان‌بندی اشتراک ذخیره شد',
+    'When enabled, the router periodically downloads saved HTTPS subscription URLs. Local pasted feeds are not refreshed.': 'در صورت فعال بودن، روتر محتوای اشتراک‌های HTTPS ذخیره‌شده را دوره‌ای دریافت می‌کند. محتوای محلی به‌روزرسانی نمی‌شود.',
+    'Keep current Xray DNS servers': 'حفظ سرورهای DNS فعلی Xray',
+    'UDP DNS': 'DNS روی UDP',
+    'TCP DNS': 'DNS روی TCP',
+    'TCP DNS (direct/local)': 'DNS روی TCP (مستقیم یا محلی)',
+    'DNS over HTTPS (DoH)': 'DNS روی HTTPS (DoH)',
+    'DoH (direct/local)': 'DoH (مستقیم یا محلی)',
+    'DNS over QUIC (direct/local)': 'DNS روی QUIC (مستقیم یا محلی)',
+    'Keep current strategy': 'حفظ روش فعلی',
+    'IPv4 and IPv6': 'IPv4 و IPv6',
+    'IPv4 only': 'فقط IPv4',
+    'IPv6 only': 'فقط IPv6',
+    'Follow system gateways': 'پیروی از دروازه‌های سیستم',
+    'Match domain names only': 'فقط تطبیق نام دامنه',
+    'Resolve if no domain rule matches': 'در صورت نبود قانون مطابق دامنه، نشانی را پیدا کن',
+    'Resolve when an IP rule is reached': 'هنگام رسیدن به قانون آی‌پی، نشانی را پیدا کن',
+    'No Xray outbounds found': 'خروجی Xray پیدا نشد',
+    'Any network': 'همه شبکه‌ها',
+    'TCP and UDP': 'TCP و UDP',
+    'Rule ': 'قانون ',
+    'Move rule up': 'انتقال قانون به بالا',
+    'Move rule down': 'انتقال قانون به پایین',
+    'Applying these settings restarts Xray. VPN connections may briefly drop. Continue?': 'اعمال این تنظیمات Xray را دوباره راه‌اندازی می‌کند. اتصال وی‌پی‌ان ممکن است موقتاً قطع شود. ادامه می‌دهید؟',
+    'DNS and routing saved; Xray restarted': 'DNS و مسیریابی ذخیره شد و Xray دوباره راه‌اندازی شد',
+    'DNS and routing saved': 'DNS و مسیریابی ذخیره شد',
+    'Could not save Xray settings': 'ذخیره تنظیمات Xray ممکن نشد',
+    'Restoring the original Xray DNS and routing restarts Xray. Continue?': 'بازیابی DNS و مسیریابی اصلی Xray باعث راه‌اندازی مجدد آن می‌شود. ادامه می‌دهید؟',
+    'Existing Xray DNS and routing restored': 'DNS و مسیریابی Xray بازیابی شد',
+    'Enter one DNS server per line. UDP/TCP and DoQ accept an IP or hostname with an optional port; DoH requires an HTTPS URL. The direct/local modes bypass Xray routing and use the router’s WAN path.': 'در هر خط یک سرور DNS وارد کنید. UDP و TCP و DoQ نشانی آی‌پی یا نام میزبان با درگاه اختیاری را می‌پذیرند. DoH به نشانی HTTPS نیاز دارد. حالت مستقیم یا محلی از مسیر WAN روتر و خارج از مسیریابی Xray استفاده می‌کند.',
+    'Vasle rules are checked from top to bottom. Keep one or more match fields empty to match only the fields you enter. For domain-based IP matching, use IPIfNonMatch or IPOnDemand. DNS interception and private-network bypass rules remain protected.': 'قوانین وصله از بالا به پایین بررسی می‌شوند. فقط فیلدهای پرشده در تطبیق دخیل‌اند. برای تطبیق آی‌پی بر اساس دامنه از IPIfNonMatch یا IPOnDemand استفاده کنید. قوانین هدایت DNS و عبور مستقیم شبکه خصوصی محافظت می‌شوند.',
+    'No additional Vasle rules.': 'قانون اضافه‌ای برای وصله وجود ندارد.',
+    'Active Xray rules': 'قوانین فعال Xray',
+    'Rules are checked in order. Edit changes the selected existing rule and restarts Xray after validation. DNS interception and private-network bypass rules are protected.': 'قوانین به ترتیب بررسی می‌شوند. ویرایش، قانون انتخاب‌شده را تغییر می‌دهد و پس از اعتبارسنجی Xray را دوباره راه‌اندازی می‌کند. قوانین هدایت DNS و عبور مستقیم شبکه خصوصی محافظت می‌شوند.',
+    'Domain strategy: ': 'روش دامنه ',
+    'No active Xray routing rules.': 'قانون مسیریابی فعالی برای Xray وجود ندارد.',
+    'Supported DNS transports: UDP, TCP, DoH, and local DoQ. DNS-over-TLS is not exposed by this Xray DNS configuration. Use the installed Xray outbounds as routing targets.': 'روش‌های پشتیبانی‌شده DNS شامل UDP و TCP و DoH و DoQ محلی هستند. این پیکربندی Xray گزینه DNS روی TLS ندارد. از خروجی‌های نصب‌شده Xray برای مقصد مسیریابی استفاده کنید.',
+    'Edit this existing rule. Other Xray fields are kept as they are.': 'قانون فعلی را ویرایش کنید. سایر فیلدهای Xray حفظ می‌شوند.',
+    'Saving this rule restarts Xray. VPN connections may briefly drop. Continue?': 'ذخیره این قانون Xray را دوباره راه‌اندازی می‌کند. اتصال وی‌پی‌ان ممکن است موقتاً قطع شود. ادامه می‌دهید؟',
+    'Xray rule saved; Xray restarted': 'قانون Xray ذخیره شد و Xray دوباره راه‌اندازی شد',
+    'Xray rule saved': 'قانون Xray ذخیره شد',
+    'Could not save Xray rule': 'ذخیره قانون Xray ممکن نشد',
+    'DNS: ': 'وضعیت DNS ',
+    'Run checks to inspect DNS, Xray, transparent proxy, and optional Firefox VPN.': 'برای بررسی DNS، سرویس Xray، پراکسی شفاف و وی‌پی‌ان اختیاری فایرفاکس، بررسی‌ها را اجرا کنید.',
+    'Could not load service logs': 'بارگیری گزارش‌های سرویس ممکن نشد',
+    'Xray, transparent proxy, and Arman VPN log entries are redacted before display. Authentication tokens, subscription URLs, and UUIDs are hidden.': 'اطلاعات حساس گزارش‌های Xray، پراکسی شفاف و Arman VPN پیش از نمایش حذف می‌شود. توکن‌های ورود، نشانی اشتراک‌ها و شناسه‌های UUID پنهان می‌شوند.',
+    'Operation failed': 'عملیات ناموفق بود',
+    'Subscription update did not start': 'به‌روزرسانی اشتراک شروع نشد',
+    'Updating subscriptions… ': 'در حال به‌روزرسانی اشتراک‌ها… ',
+    'Could not cancel update': 'لغو به‌روزرسانی ممکن نشد',
+    'Update status unavailable': 'وضعیت به‌روزرسانی در دسترس نیست',
+    'No servers imported': 'سروری وارد نشد',
+    'Switch the router’s LAN traffic to ': 'تغییر مسیر ترافیک شبکه محلی روتر به ',
+    'Direct Internet selected': 'اینترنت مستقیم انتخاب شد',
+    'Connected to ': 'متصل شد به ',
+    'Could not connect to server': 'اتصال به سرور ممکن نشد',
+    'Connect the router’s LAN traffic to ': 'اتصال ترافیک شبکه محلی روتر به ',
+    'IP ranges': 'بازه‌های آی‌پی',
+    'Matches all traffic': 'همه ترافیک را شامل می‌شود',
+    '? Current connections may briefly reset.': '؟ ممکن است اتصالات فعلی موقتاً قطع شوند.',
+    ' provider selected': ' انتخاب شد',
+    Done: 'انجام شد',
+    Daily: 'روزانه',
+    Selected: 'انتخاب‌شده',
+    Connect: 'اتصال',
+    Server: 'سرور',
+    Availability: 'دسترسی',
+    Actions: 'عملیات',
+    'No matching servers': 'سرور مطابقی پیدا نشد',
+    'local feed': 'اشتراک محلی',
+    ' servers · ': ' سرور · ',
+    ' servers': ' سرور',
+    'Updating subscriptions': 'در حال به‌روزرسانی اشتراک‌ها',
+    updated: 'به‌روزرسانی‌شده',
+    failed: 'ناموفق',
+    'Updated {0} of {1} subscriptions ': 'به‌روزرسانی {0} از {1} اشتراک ',
+    'Updated {0}: {1} servers, {2} duplicates skipped': 'به‌روزرسانی {0}، تعداد سرورها {1}، تکراری‌های حذف‌شده {2}',
+    'Imported {0} servers; skipped {1} duplicates and {2} invalid entries': '{0} سرور وارد شد. {1} مورد تکراری و {2} مورد نامعتبر کنار گذاشته شد.',
+    'Updated {0} subscriptions; {1} failed': '{0} اشتراک به‌روزرسانی شد. {1} مورد ناموفق بود.',
+};
+function translate(label, ...values) {
+    const local = typeof _ === 'function' ? _(label) : label;
+    const lang = typeof document === 'undefined' ? '' : document.documentElement?.lang || '';
+    const message = local === label &&
+        /^fa(?:[-_]|$)/i.test(lang) &&
+        Object.prototype.hasOwnProperty.call(persian, label)
+        ? persian[label]
+        : local;
+    return values.length
+        ? message.replace(/\{(\d+)\}/g, (token, index) => String(values[Number(index)] ?? token))
+        : message;
+}
+Object.defineProperty(exports, "__esModule", { value: true });
 exports.createComponents = createComponents;
-function createComponents(element) {
-    const translate = typeof _ === 'function' ? _ : (label) => label;
+function createComponents(element, translate) {
     function node(tag, attrs, children) {
         return element(tag, attrs || {}, children || []);
     }
@@ -74,7 +401,7 @@ function createComponents(element) {
                 : 'no outbound target');
         const fields = [
             ['Domains', rule.domain],
-            ['IP ranges', rule.ip],
+            [translate('IP ranges'), rule.ip],
             ['Ports', rule.port],
             ['Network', rule.network],
             ['Protocols', rule.protocol],
@@ -88,7 +415,7 @@ function createComponents(element) {
         return node('section', { class: 'vpn-active-rule' }, [
             node('div', { class: 'vpn-active-rule-head' }, [
                 node('strong', {}, [
-                    'Rule ' + (index + 1),
+                    translate('Rule ') + (index + 1),
                     rule.protected ? ' · Protected' : '',
                 ]),
                 node('div', { class: 'vpn-active-rule-tools' }, [
@@ -100,7 +427,7 @@ function createComponents(element) {
                 ? node('div', { class: 'vpn-active-rule-matches' }, fields.map((entry) => {
                     return text('span', entry[0] + ': ' + routingValue(entry[1]), 'vpn-active-rule-match');
                 }))
-                : text('p', 'Matches all traffic', 'vpn-muted'),
+                : text('p', translate('Matches all traffic'), 'vpn-muted'),
             editor || '',
         ]);
     }
@@ -236,14 +563,14 @@ function createApi(rpc) {
 }
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createActions = createActions;
-function createActions(api, ui, { text, button, node }, notify) {
+function createActions(api, ui, { text, button, node }, notify, translate) {
     function assertRpcSuccess(result) {
         if (result &&
             typeof result === 'object' &&
             'result' in result &&
             result.result === false &&
             !('error' in result && result.error))
-            throw new Error('Operation failed');
+            throw new Error(translate('Operation failed'));
         if (result &&
             typeof result === 'object' &&
             'error' in result &&
@@ -255,25 +582,25 @@ function createActions(api, ui, { text, button, node }, notify) {
         assertRpcSuccess(job);
         const token = job.token;
         if (!token)
-            throw new Error('Subscription update did not start');
+            throw new Error(translate('Subscription update did not start'));
         let progress = await api.refreshProgress(token);
         assertRpcSuccess(progress);
         if (progress.running) {
-            const label = text('span', 'Updating subscriptions… ');
+            const label = text('span', translate('Updating subscriptions… '));
             const cancel = button('Cancel', async () => {
                 try {
                     assertRpcSuccess(await api.cancelRefresh(token));
-                    label.textContent = 'Update cancelled';
+                    label.textContent = translate('Update cancelled');
                 }
                 catch {
-                    notify('Could not cancel update', 'error');
+                    notify(translate('Could not cancel update'), 'error');
                 }
             });
             const notice = node('div', {}, [label, cancel]);
             ui.addNotification(null, notice, 'info');
             try {
                 while (progress.running) {
-                    label.textContent = `Updated ${progress.results.length} of ${progress.total} subscriptions `;
+                    label.textContent = translate('Updated {0} of {1} subscriptions ', progress.results.length, progress.total);
                     await new Promise((resolve) => window.setTimeout(resolve, 1500));
                     progress = await api.refreshProgress(token);
                     assertRpcSuccess(progress);
@@ -284,7 +611,7 @@ function createActions(api, ui, { text, button, node }, notify) {
             }
         }
         if (!Array.isArray(progress.results))
-            throw new Error('Update status unavailable');
+            throw new Error(translate('Update status unavailable'));
         return progress;
     }
     async function refreshOne(id) {
@@ -294,7 +621,7 @@ function createActions(api, ui, { text, button, node }, notify) {
         const result = progress.results[0];
         assertRpcSuccess(result);
         if (!result?.count)
-            throw new Error('No servers imported');
+            throw new Error(translate('No servers imported'));
         return {
             count: result.count,
             duplicates: result.duplicates || 0,
@@ -361,23 +688,23 @@ function createActions(api, ui, { text, button, node }, notify) {
             return promise
                 .then((result) => {
                 assertRpcSuccess(result);
-                notify(message || 'Done', 'info');
+                notify(message || translate('Done'), 'info');
                 return self.refreshAll();
             })
                 .catch((error) => {
-                notify(error.message || 'Operation failed', 'error');
+                notify(error.message || translate('Operation failed'), 'error');
             });
         },
         switchProvider(provider) {
             if (provider !== 'direct' &&
-                !confirm('Switch the router’s LAN traffic to ' +
+                !confirm(translate('Switch the router’s LAN traffic to ') +
                     provider +
-                    '? Current connections may briefly reset.')) {
+                    translate('? Current connections may briefly reset.'))) {
                 return;
             }
             void this.perform(api.setProvider(provider), provider === 'direct'
-                ? 'Direct Internet selected'
-                : provider + ' provider selected');
+                ? translate('Direct Internet selected')
+                : provider + translate(' provider selected'));
         },
         updateSubscription(sub) {
             const self = this;
@@ -385,16 +712,10 @@ function createActions(api, ui, { text, button, node }, notify) {
                 .then((result) => {
                 if (!result)
                     return self.refreshAll();
-                notify('Updated ' +
-                    sub.name +
-                    ': ' +
-                    result.count +
-                    ' servers, ' +
-                    result.duplicates +
-                    ' duplicates skipped', 'info');
+                notify(translate('Updated {0}: {1} servers, {2} duplicates skipped', sub.name, result.count, result.duplicates), 'info');
                 return self.refreshAll();
             })
-                .catch((error) => notify(error.message || 'Subscription update failed', 'error'));
+                .catch((error) => notify(error.message || translate('Subscription update failed'), 'error'));
         },
         connectServer(server) {
             const self = this;
@@ -409,15 +730,15 @@ function createActions(api, ui, { text, button, node }, notify) {
                 })
                     .then((result) => {
                     assertRpcSuccess(result);
-                    notify('Connected to ' + server.name, 'info');
+                    notify(translate('Connected to ') + server.name, 'info');
                     return self.refreshAll();
                 })
                     .catch((error) => {
-                    notify(error.message || 'Could not connect to server', 'error');
+                    notify(error.message || translate('Could not connect to server'), 'error');
                 });
             }
             if ((this.status.provider || 'direct') !== 'xray' &&
-                !confirm('Connect the router’s LAN traffic to ' + server.name + '?')) {
+                !confirm(translate('Connect the router’s LAN traffic to ') + server.name + '?')) {
                 return;
             }
             void connect();
@@ -434,29 +755,31 @@ function createActions(api, ui, { text, button, node }, notify) {
 }
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createView = createView;
-function providerLabel(status) {
-    const job = status.refresh;
-    const provider = status.provider || 'Status unavailable';
-    if (job)
-        return `${provider} · Updating subscriptions ${job.completed}/${job.total}`;
-    const last = status.last_refresh;
-    if (!last)
-        return provider;
-    const label = last.cancelled ? 'Update cancelled' : 'Last update';
-    return `${provider} · ${label} · ${last.completed - last.failed}/${last.total} updated · ${last.failed} failed`;
-}
-function firefoxLabel(fx) {
-    if (!fx.available)
-        return 'Optional Arman VPN core not installed';
-    return fx.running ? 'Core running' : 'Core stopped';
-}
 /** Builds the Vasle LuCI view with its loader-supplied dependencies. */
-function createView({ actions, visibleServers, view, ui, poll, profile, element, components, resource, api, }) {
-    const { navigation, node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element);
+function createView({ translate, actions, visibleServers, view, ui, poll, profile, element, components, resource, api, }) {
+    function firefoxLabel(fx) {
+        if (!fx.available)
+            return translate('Optional Arman VPN core not installed');
+        return fx.running ? translate('Core running') : translate('Core stopped');
+    }
+    function providerLabel(status) {
+        const job = status.refresh;
+        const provider = status.provider || translate('Status unavailable');
+        if (job)
+            return `${provider} · ${translate('Updating subscriptions')} ${job.completed}/${job.total}`;
+        const last = status.last_refresh;
+        if (!last)
+            return provider;
+        const label = last.cancelled
+            ? translate('Update cancelled')
+            : translate('Last update');
+        return `${provider} · ${label} · ${last.completed - last.failed}/${last.total} ${translate('updated')} · ${last.failed} ${translate('failed')}`;
+    }
+    const { navigation, node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element, translate);
     function notify(message, type) {
         ui.addNotification(null, text('p', message), type || 'info');
     }
-    const { handlers, waitForRefresh, refreshOne, newSubscriptionId, validSubscriptionId, assertRpcSuccess, } = actions(api, ui, components(element), notify);
+    const { handlers, waitForRefresh, refreshOne, newSubscriptionId, validSubscriptionId, assertRpcSuccess, } = actions(api, ui, components(element, translate), notify, translate);
     const methods = {
         ...handlers,
         render(values) {
@@ -471,7 +794,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             if (values[0]?.provider)
                 this.lastRefresh = new Date().toLocaleTimeString();
             else
-                this.statusWarning = 'Status unavailable';
+                this.statusWarning = translate('Status unavailable');
             this.status = values[0] || {};
             this.data = values[1] || { subscriptions: [], servers: [] };
             this.firefox = values[2] || {};
@@ -490,7 +813,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         await waitForRefresh(job);
                     await self.refreshAll();
                 })
-                    .catch(() => notify('Could not resume subscription progress', 'error'));
+                    .catch(() => notify(translate('Could not resume subscription progress'), 'error'));
             }
             poll.add(() => {
                 return self.refreshStatus();
@@ -503,7 +826,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 .status()
                 .then((status) => {
                 if (!status?.provider)
-                    throw new Error('Missing provider');
+                    throw new Error(translate('Missing provider'));
                 self.statusWarning = undefined;
                 self.status = status;
                 if (status.selected?.id)
@@ -547,8 +870,8 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             })
                 .catch(() => {
                 self.statusWarning = self.lastRefresh
-                    ? 'Status unavailable. Last update ' + self.lastRefresh
-                    : 'Status unavailable';
+                    ? translate('Status unavailable. Last update ') + self.lastRefresh
+                    : translate('Status unavailable');
                 if (self.statusBadge)
                     self.statusBadge.textContent = self.statusWarning;
             });
@@ -567,7 +890,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             const heading = node('header', { class: 'vpn-header' }, [
                 node('div', {}, [
                     text('h2', 'Vasle'),
-                    text('p', 'Manage the router’s VPN providers and Xray servers', 'vpn-muted'),
+                    text('p', translate('Manage the router’s VPN providers and Xray servers'), 'vpn-muted'),
                 ]),
                 this.statusBadge,
             ]);
@@ -617,7 +940,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 ? Math.floor(s.uptime_seconds / 60) + ' min'
                 : '—';
             const stats = s.traffic || {};
-            const server = selected.name || 'No server selected';
+            const server = selected.name || translate('No server selected');
             const recent = s.health?.checked &&
                 Math.abs(Date.now() / 1000 - s.health.checked) <= 150;
             const verified = recent && s.health?.verified;
@@ -629,18 +952,18 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             const connection = node('div', { class: 'vpn-hero ' + (online && !degraded ? 'is-online' : '') }, [
                 node('div', {}, [
                     text('div', degraded
-                        ? 'Check tunnel health'
+                        ? translate('Check tunnel health')
                         : online
                             ? s.provider === 'firefox'
-                                ? 'Firefox VPN running'
+                                ? translate('Firefox VPN running')
                                 : s.monitor && verified
-                                    ? 'Tunnel verified'
-                                    : 'Routing active'
+                                    ? translate('Tunnel verified')
+                                    : translate('Routing active')
                             : s.guard === 'armed'
-                                ? 'LAN protection armed'
+                                ? translate('LAN protection armed')
                                 : s.provider === 'direct'
-                                    ? 'Direct Internet'
-                                    : 'Not connected', 'vpn-hero-status'),
+                                    ? translate('Direct Internet')
+                                    : translate('Not connected'), 'vpn-hero-status'),
                     text('div', s.provider === 'firefox'
                         ? s.firefox?.country || 'Firefox VPN'
                         : server, 'vpn-hero-server'),
@@ -655,40 +978,44 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     self.switchProvider('direct');
                 }, 'cbi-button-negative'),
                 button('Restart Xray', () => {
-                    void self.perform(api.serviceAction('restart'), 'Xray restarted');
+                    void self.perform(api.serviceAction('restart'), translate('Xray restarted'));
                 }),
             ]);
             const statusGrid = node('div', { class: 'vpn-stat-grid' }, [
                 this.statCard('Provider', s.provider || 'direct'),
                 this.statCard('Selected server', server),
-                this.statCard('Public IP', s.public_ip || 'Opt in from Settings'),
-                this.statCard('Server latency', selected.latency != null ? selected.latency + ' ms' : 'Not tested'),
-                this.statCard('Xray service', s.xray?.running ? 'Running' : 'Stopped'),
-                this.statCard('Transparent proxy', s.transparent_proxy?.running ? 'Running' : 'Stopped'),
+                this.statCard('Public IP', s.public_ip || translate('Opt in from Settings')),
+                this.statCard('Server latency', selected.latency != null
+                    ? selected.latency + ' ms'
+                    : translate('Not tested')),
+                this.statCard('Xray service', s.xray?.running ? translate('Running') : translate('Stopped')),
+                this.statCard('Transparent proxy', s.transparent_proxy?.running
+                    ? translate('Running')
+                    : translate('Stopped')),
                 this.statCard('LAN protection', s.guard === 'armed'
-                    ? 'Armed'
+                    ? translate('Armed')
                     : s.guard === 'inactive'
-                        ? 'Off'
-                        : 'Unknown'),
+                        ? translate('Off')
+                        : translate('Unknown')),
                 this.statCard('Tunnel health', !s.monitor
-                    ? 'Disabled'
+                    ? translate('Disabled')
                     : s.provider !== 'xray'
-                        ? 'Idle'
+                        ? translate('Idle')
                         : s.health?.checked
                             ? !recent
-                                ? 'Check overdue'
-                                : s.health.status || 'Unknown'
-                            : 'Waiting for first check'),
+                                ? translate('Check overdue')
+                                : s.health.status || translate('Unknown')
+                            : translate('Waiting for first check')),
                 this.statCard('WAN download', this.formatBytes(stats.download)),
                 this.statCard('WAN upload', this.formatBytes(stats.upload)),
                 ...(s.tunnel_stats
                     ? [
                         this.statCard('Tunnel download since Xray start', s.tunnel_traffic
                             ? this.formatBytes(s.tunnel_traffic.download)
-                            : 'Unavailable'),
+                            : translate('Unavailable')),
                         this.statCard('Tunnel upload since Xray start', s.tunnel_traffic
                             ? this.formatBytes(s.tunnel_traffic.upload)
-                            : 'Unavailable'),
+                            : translate('Unavailable')),
                     ]
                     : []),
             ]);
@@ -696,19 +1023,19 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 connection,
                 actions,
                 s.guard === 'armed' && proxyState !== 'active'
-                    ? text('p', 'LAN protection is still armed while routing is unavailable. Disconnect to release the rules and allow direct traffic.', 'alert-message')
+                    ? text('p', translate('LAN protection is still armed while routing is unavailable. Disconnect to release the rules and allow direct traffic.'), 'alert-message')
                     : '',
                 proxyState === 'unhealthy'
-                    ? text('p', 'Vasle cannot verify its firewall and routing state. Disconnect or restart was refused when cleanup could not be confirmed; check Logs & Diagnostics before changing providers.', 'alert-message')
+                    ? text('p', translate('Vasle cannot verify its firewall and routing state. Disconnect or restart was refused when cleanup could not be confirmed; check Logs & Diagnostics before changing providers.'), 'alert-message')
                     : proxyState === 'transitioning'
-                        ? text('p', 'A Vasle networking operation is still in progress.', 'alert-message')
+                        ? text('p', translate('A Vasle networking operation is still in progress.'), 'alert-message')
                         : '',
                 field('Connect automatically on router startup', select([
-                    ['0', 'Disabled'],
-                    ['1', 'Enabled'],
+                    ['0', translate('Disabled')],
+                    ['1', translate('Enabled')],
                 ], s.autoconnect ? '1' : '0', {
                     change: (ev) => {
-                        void self.perform(api.setAutostart(ev.target.value === '1'), 'Startup connection setting saved');
+                        void self.perform(api.setAutostart(ev.target.value === '1'), translate('Startup connection setting saved'));
                     },
                 })),
             ]);
@@ -719,7 +1046,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
         },
         statCard(label, value) {
             return node('div', { class: 'vpn-stat' }, [
-                text('span', label, 'vpn-muted'),
+                text('span', translate(label), 'vpn-muted'),
                 text('strong', value),
             ]);
         },
@@ -751,7 +1078,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             });
             const feed = node('textarea', {
                 class: 'vpn-input vpn-textarea',
-                placeholder: 'Paste a Base64 subscription or vless:// / vmess:// links',
+                placeholder: translate('Paste a Base64 subscription or vless:// / vmess:// links'),
                 input(ev) {
                     draft.feed = ev.target.value;
                 },
@@ -766,13 +1093,13 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 const raw = feed.value.trim();
                 const requestedId = id || newSubscriptionId();
                 if (!n) {
-                    return notify('Enter a subscription name', 'error');
+                    return notify(translate('Enter a subscription name'), 'error');
                 }
                 if (!id && !u && !raw) {
-                    return notify('Enter a subscription URL or paste a feed', 'error');
+                    return notify(translate('Enter a subscription URL or paste a feed'), 'error');
                 }
                 if (!validSubscriptionId(requestedId)) {
-                    return notify('Invalid subscription ID', 'error');
+                    return notify(translate('Invalid subscription ID'), 'error');
                 }
                 const promise = api
                     .saveSubscription(requestedId, n, u, true)
@@ -781,10 +1108,10 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     if (!result ||
                         typeof result !== 'object' ||
                         result.result !== true) {
-                        throw new Error('The router could not save this subscription');
+                        throw new Error(translate('The router could not save this subscription'));
                     }
                     if (result && result.id && !validSubscriptionId(result.id)) {
-                        throw new Error('The router returned an invalid subscription ID');
+                        throw new Error(translate('The router returned an invalid subscription ID'));
                     }
                     const savedId = (result && result.id) || requestedId;
                     if (raw) {
@@ -807,17 +1134,11 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         return self.refreshAll();
                     self.editSubscription = null;
                     self.subscriptionDraft = { name: '', url: '', feed: '' };
-                    notify('Imported ' +
-                        result.count +
-                        ' servers; skipped ' +
-                        result.duplicates +
-                        ' duplicates and ' +
-                        result.errors +
-                        ' invalid entries', 'info');
+                    notify(translate('Imported {0} servers; skipped {1} duplicates and {2} invalid entries', result.count, result.duplicates, result.errors), 'info');
                     return self.refreshAll();
                 })
                     .catch((error) => {
-                    notify(error.message || 'Subscription import failed', 'error');
+                    notify(error.message || translate('Subscription import failed'), 'error');
                 });
                 return promise;
             }, 'cbi-button-action');
@@ -826,8 +1147,10 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     node('div', {}, [
                         text('strong', sub.name),
                         text('small', (sub.server_count || 0) +
-                            ' servers · ' +
-                            (sub.has_url ? 'URL saved' : 'local feed'), 'vpn-muted'),
+                            translate(' servers · ') +
+                            (sub.has_url
+                                ? translate('URL saved')
+                                : translate('local feed')), 'vpn-muted'),
                     ]),
                     button('Edit', () => {
                         self.editSubscription = sub;
@@ -842,8 +1165,8 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         self.updateSubscription(sub);
                     }),
                     button('Delete', () => {
-                        if (confirm('Delete this subscription and its servers?')) {
-                            void self.perform(api.deleteSubscription(sub.id), 'Subscription deleted');
+                        if (confirm(translate('Delete this subscription and its servers?'))) {
+                            void self.perform(api.deleteSubscription(sub.id), translate('Subscription deleted'));
                         }
                     }, 'cbi-button-negative'),
                 ]);
@@ -851,7 +1174,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             return node('main', { class: 'vpn-content' }, [
                 card('Add or edit a subscription', [
                     this.editSubscription
-                        ? text('p', 'Editing: ' + this.editSubscription.name, 'vpn-muted')
+                        ? text('p', translate('Editing: ') + this.editSubscription.name, 'vpn-muted')
                         : '',
                     field('Name', name),
                     field('Subscription URL', url),
@@ -868,7 +1191,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 card('Saved subscriptions', list.length
                     ? list
                     : [
-                        text('p', 'No subscriptions yet. Add a URL or paste a feed above.', 'vpn-muted'),
+                        text('p', translate('No subscriptions yet. Add a URL or paste a feed above.'), 'vpn-muted'),
                     ], button('Update all online subscriptions', () => {
                     api
                         .refreshAll()
@@ -880,15 +1203,11 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         const failures = (result.results || []).filter((item) => {
                             return item.error;
                         }).length;
-                        notify('Updated ' +
-                            ((result.results || []).length - failures) +
-                            ' subscriptions; ' +
-                            failures +
-                            ' failed', failures ? 'error' : 'info');
+                        notify(translate('Updated {0} subscriptions; {1} failed', (result.results || []).length - failures, failures), failures ? 'error' : 'info');
                         return self.refreshAll();
                     })
                         .catch((e) => {
-                        notify(e.message || 'Subscription update failed', 'error');
+                        notify(e.message || translate('Subscription update failed'), 'error');
                     });
                 })),
             ]);
@@ -907,24 +1226,26 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 filters.subscription = '';
             const search = input('Name, protocol, address or transport', filters.search, 'search');
             const subscription = select([
-                ['', 'All subscriptions'],
+                ['', translate('All subscriptions')],
                 ...subscriptions.map((s) => [s.id, s.name]),
-            ], filters.subscription, { 'aria-label': 'Subscription' });
+            ], filters.subscription, { 'aria-label': translate('Subscription') });
             const favorites = select([
-                ['', 'All servers'],
-                ['only', 'Favorites only'],
-            ], filters.favorites, { 'aria-label': 'Favorites' });
+                ['', translate('All servers')],
+                ['only', translate('Favorites only')],
+            ], filters.favorites, { 'aria-label': translate('Favorites') });
             const sort = select([
-                ['name', 'Name'],
-                ['latency', 'Latency'],
-                ['protocol', 'Protocol'],
-            ], filters.sort, { 'aria-label': 'Sort servers' });
+                ['name', translate('Name')],
+                ['latency', translate('Latency')],
+                ['protocol', translate('Protocol')],
+            ], filters.sort, { 'aria-label': translate('Sort servers') });
             const visible = () => visibleServers(servers, filters);
             function filterRows() {
                 const rows = visible();
                 if (!rows.length)
                     return [
-                        node('tr', {}, [node('td', { colspan: 7 }, ['No matching servers'])]),
+                        node('tr', {}, [
+                            node('td', { colspan: 7 }, [translate('No matching servers')]),
+                        ]),
                     ];
                 return rows.map((server) => {
                     const selected = self.data.selected_server === server.id;
@@ -940,19 +1261,19 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         text('td', sub ? sub.name : '—'),
                         text('td', server.network + ' · ' + server.security),
                         text('td', server.latency != null ? server.latency + ' ms' : '—'),
-                        text('td', server.availability || 'Unknown'),
+                        text('td', server.availability || translate('Unknown')),
                         node('td', { class: 'vpn-row-actions' }, [
                             button(selected ? 'Selected' : 'Connect', () => {
                                 self.connectServer(server);
                             }, selected ? '' : 'cbi-button-action'),
                             button(server.favorite ? '★' : '☆', () => {
-                                void self.perform(api.setFavorite(server.id, !server.favorite), 'Favorite updated');
+                                void self.perform(api.setFavorite(server.id, !server.favorite), translate('Favorite updated'));
                             }, '', {
-                                'aria-label': 'Favorite ' + server.name,
+                                'aria-label': translate('Favorite ') + server.name,
                                 'aria-pressed': String(!!server.favorite),
                             }),
                             button('Test', () => {
-                                void self.perform(api.testLatency(server.id), 'Latency test finished');
+                                void self.perform(api.testLatency(server.id), translate('Latency test finished'));
                             }),
                         ]),
                     ]);
@@ -965,12 +1286,12 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                             'Server',
                             'Protocol',
                             'Subscription',
-                            'Transport / security',
-                            'Latency',
+                            translate('Transport / security'),
+                            translate('Latency'),
                             'Availability',
                             'Actions',
                         ].map((h) => {
-                            return text('th', h);
+                            return text('th', translate(h));
                         })),
                     ]),
                     node('tbody', {}, filterRows()),
@@ -1003,7 +1324,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 let active = 0;
                 let finished = 0;
                 if (!queue.length) {
-                    return notify('No servers to test', 'info');
+                    return notify(translate('No servers to test'), 'info');
                 }
                 function next() {
                     if (!queue.length) {
@@ -1011,9 +1332,9 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                             self
                                 .refreshAll()
                                 .then(() => {
-                                notify('Tested ' + finished + ' servers', 'info');
+                                notify(translate('Tested ') + finished + translate(' servers'), 'info');
                             })
-                                .catch(() => notify('Could not refresh server results', 'error'));
+                                .catch(() => notify(translate('Could not refresh server results'), 'error'));
                         }
                         return;
                     }
@@ -1042,7 +1363,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 const results = [];
                 let done = 0;
                 if (!queue.length) {
-                    return notify('No servers to test', 'info');
+                    return notify(translate('No servers to test'), 'info');
                 }
                 function next() {
                     if (!queue.length) {
@@ -1051,7 +1372,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                                 return a.latency - b.latency;
                             });
                             if (!results.length) {
-                                return notify('No server responded to ping', 'error');
+                                return notify(translate('No server responded to ping'), 'error');
                             }
                             self.connectServer(results[0]);
                         }
@@ -1157,13 +1478,13 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                             path: path.value,
                             serviceName: serviceName.value,
                         });
-                        void self.perform(api.addManualServer(server), 'Manual server saved');
+                        void self.perform(api.addManualServer(server), translate('Manual server saved'));
                     }
                     catch (error) {
                         notify(error instanceof Error ? error.message : String(error), 'error');
                     }
                 }, 'cbi-button-action'),
-                text('p', 'Manual profiles stay on the router. Import subscription links from the Subscriptions page.', 'vpn-muted'),
+                text('p', translate('Manual profiles stay on the router. Import subscription links from the Subscriptions page.'), 'vpn-muted'),
             ]);
         },
         renderFirefox() {
@@ -1172,7 +1493,9 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             const locations = Array.isArray(this.locations.locations)
                 ? this.locations.locations
                 : [];
-            const locationOptions = [['fastest', 'Fastest location']].concat(locations
+            const locationOptions = [
+                ['fastest', translate('Fastest location')],
+            ].concat(locations
                 .map((x) => {
                 return [
                     x.country_code || x.code || '',
@@ -1193,10 +1516,10 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 this.firefoxStatusLine,
                 text('p', fx.message ||
                     fx.error ||
-                    'The Arman core provides the Firefox VPN proxy and account session.', 'vpn-muted'),
+                    translate('The Arman core provides the Firefox VPN proxy and account session.'), 'vpn-muted'),
             ];
             if (!fx.available) {
-                body.push(text('p', 'Install and configure the optional Arman VPN core separately before using Firefox VPN.', 'vpn-muted'));
+                body.push(text('p', translate('Install and configure the optional Arman VPN core separately before using Firefox VPN.'), 'vpn-muted'));
             }
             (fx.accounts || []).forEach((account) => {
                 body.push(text('p', account.email + (account.status ? ' · ' + account.status : ''), 'vpn-muted'));
@@ -1207,15 +1530,15 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         self.switchProvider('firefox');
                     }, 'cbi-button-action'),
                     button('Disconnect Firefox VPN', () => {
-                        void self.perform(api.firefoxPower(false), 'Firefox VPN disconnected');
+                        void self.perform(api.firefoxPower(false), translate('Firefox VPN disconnected'));
                     }),
                 ]));
             }
             body.push(field('Country / location', location));
             body.push(button('Select location', () => {
-                void self.perform(api.firefoxSelectLocation(location.value), 'Firefox VPN location updated');
+                void self.perform(api.firefoxSelectLocation(location.value), translate('Firefox VPN location updated'));
             }));
-            body.push(text('p', 'Firefox VPN integration is optional. The core runs a local SOCKS5 proxy on port 10810; this panel does not install it or expose it to WAN.', 'vpn-muted'));
+            body.push(text('p', translate('Firefox VPN integration is optional. The core runs a local SOCKS5 proxy on port 10810; this panel does not install it or expose it to WAN.'), 'vpn-muted'));
             if (fx.available && !fx.signed_in) {
                 body.push(node('div', { class: 'vpn-form-grid' }, [
                     field('Firefox Account email', email),
@@ -1229,24 +1552,25 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                             self.signInStatus = result;
                             password.value = '';
                             if (!self.signInId) {
-                                notify(result.message || 'Sign-in request submitted', 'info');
+                                notify(result.message ||
+                                    translate('Sign-in request submitted'), 'info');
                             }
                             return self.refreshAll();
                         })
                             .catch((e) => {
                             password.value = '';
-                            notify(e.message || 'Sign-in failed', 'error');
+                            notify(e.message || translate('Sign-in failed'), 'error');
                         });
                     }, 'cbi-button-action'),
                 ]));
             }
             const signInId = this.signInId;
             if (this.signInStatus && signInId) {
-                const answer = input(this.signInStatus.message || 'Verification code', '', 'text');
+                const answer = input(this.signInStatus.message || translate('Verification code'), '', 'text');
                 body.push(card('Sign-in verification', [
                     text('p', this.signInStatus.message ||
                         this.signInStatus.step ||
-                        'Complete the requested verification.'),
+                        translate('Complete the requested verification.')),
                     this.signInStatus.error
                         ? text('p', this.signInStatus.error, 'alert-message')
                         : '',
@@ -1259,7 +1583,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         this.signInStatus.step !== 'done' &&
                         this.signInStatus.step !== 'failed'
                         ? button('Submit response', () => {
-                            void self.perform(api.firefoxSignInAnswer(signInId, answer.value), 'Verification response submitted');
+                            void self.perform(api.firefoxSignInAnswer(signInId, answer.value), translate('Verification response submitted'));
                         })
                         : '',
                 ]));
@@ -1275,47 +1599,47 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             const self = this;
             const s = this.status || {};
             const provider = select([
-                ['direct', 'Direct Internet'],
+                ['direct', translate('Direct Internet')],
                 ['xray', 'Xray'],
                 ['firefox', 'Firefox VPN'],
             ], s.provider || 'direct');
             const auto = select([
-                ['0', 'Disabled'],
-                ['1', 'Enabled'],
+                ['0', translate('Disabled')],
+                ['1', translate('Enabled')],
             ], s.autoconnect ? '1' : '0');
             const toggle = (enabled) => select([
-                ['0', 'Disabled'],
-                ['1', 'Enabled'],
+                ['0', translate('Disabled')],
+                ['1', translate('Enabled')],
             ], enabled ? '1' : '0');
             const strictDns = toggle(s.strict_dns);
             const killSwitch = toggle(s.kill_switch);
             const monitor = toggle(s.monitor);
             const tunnelStats = toggle(s.tunnel_stats);
             const fallback = select([
-                ['', 'Restart only'],
+                ['', translate('Restart only')],
                 ...(this.data.servers || []).map((server) => [
                     server.id,
                     server.name,
                 ]),
             ], s.fallback || '');
             const routerProxy = select([
-                ['0', 'Disabled'],
-                ['1', 'Enabled'],
+                ['0', translate('Disabled')],
+                ['1', translate('Enabled')],
             ], s.proxy_router ? '1' : '0');
             const publicIp = select([
-                ['0', 'Disabled'],
-                ['1', 'Enabled'],
+                ['0', translate('Disabled')],
+                ['1', translate('Enabled')],
             ], s.public_ip_enabled ? '1' : '0');
             const autoUpdate = select([
-                ['0', 'Disabled'],
-                ['1', 'Enabled'],
+                ['0', translate('Disabled')],
+                ['1', translate('Enabled')],
             ], s.auto_update ? '1' : '0');
             const updateHours = select([
-                ['1', 'Every hour'],
-                ['3', 'Every 3 hours'],
-                ['6', 'Every 6 hours'],
-                ['12', 'Every 12 hours'],
-                ['24', 'Daily'],
+                ['1', translate('Every hour')],
+                ['3', translate('Every 3 hours')],
+                ['6', translate('Every 6 hours')],
+                ['12', translate('Every 12 hours')],
+                ['24', translate('Daily')],
             ], String(s.refresh_hours || 6));
             return node('main', { class: 'vpn-content' }, [
                 card('Provider and startup', [
@@ -1330,57 +1654,57 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     }, 'cbi-button-action'),
                     field('Connect provider on router startup', auto),
                     button('Save startup setting', () => {
-                        void self.perform(api.setAutostart(auto.value === '1'), 'Startup setting saved');
+                        void self.perform(api.setAutostart(auto.value === '1'), translate('Startup setting saved'));
                     }),
-                    text('p', 'Only one provider is active at a time. Selecting a provider changes the router’s LAN routing.', 'vpn-muted'),
+                    text('p', translate('Only one provider is active at a time. Selecting a provider changes the router’s LAN routing.'), 'vpn-muted'),
                 ]),
                 card('LAN protection and recovery', [
-                    text('p', 'Disconnect before changing these settings. Protection starts when Vasle activates routing and ends on explicit disconnect.', 'vpn-muted'),
+                    text('p', translate('Disconnect before changing these settings. Protection starts when Vasle activates routing and ends on explicit disconnect.'), 'vpn-muted'),
                     field('LAN kill switch', killSwitch),
-                    text('p', 'Blocks direct forwarding to public addresses from the configured LAN, including during Xray failures. Router traffic, private destinations and traffic before activation are outside its scope.', 'vpn-muted'),
+                    text('p', translate('Blocks direct forwarding to public addresses from the configured LAN, including during Xray failures. Router traffic, private destinations and traffic before activation are outside its scope.'), 'vpn-muted'),
                     field('Strict LAN DNS', strictDns),
-                    text('p', 'Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.', 'vpn-muted'),
+                    text('p', translate('Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.'), 'vpn-muted'),
                     field('Monitor Xray and recover', monitor),
-                    text('p', 'Checks up to two HTTPS destinations through the proxy every minute. After three failed rounds Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.', 'vpn-muted'),
+                    text('p', translate('Checks up to two HTTPS destinations through the proxy every minute. After three failed rounds Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.'), 'vpn-muted'),
                     field('Fallback server', fallback),
                     button('Save protection settings', () => {
                         if (strictDns.value === '1' &&
                             !s.strict_dns &&
-                            !confirm('Clients using the router for DNS will lose name resolution. Have you configured public DNS on your clients?'))
+                            !confirm(translate('Clients using the router for DNS will lose name resolution. Have you configured public DNS on your clients?')))
                             return;
-                        void self.perform(api.setProtection(strictDns.value === '1', killSwitch.value === '1', monitor.value === '1', fallback.value), 'Protection settings saved');
+                        void self.perform(api.setProtection(strictDns.value === '1', killSwitch.value === '1', monitor.value === '1', fallback.value), translate('Protection settings saved'));
                     }),
                 ]),
                 card('Tunnel traffic', [
                     field('Count Xray proxy traffic', tunnelStats),
-                    text('p', 'Change while disconnected. On the next connection, local processes can read Xray statistics on 127.0.0.1:19095. Counters reset when Xray restarts.', 'vpn-muted'),
-                    button('Save tunnel counters', () => self.perform(api.setTunnelStats(tunnelStats.value === '1'), 'Tunnel counter setting saved')),
+                    text('p', translate('Change while disconnected. On the next connection, local processes can read Xray statistics on 127.0.0.1:19095. Counters reset when Xray restarts.'), 'vpn-muted'),
+                    button('Save tunnel counters', () => self.perform(api.setTunnelStats(tunnelStats.value === '1'), translate('Tunnel counter setting saved'))),
                 ]),
                 card('Router traffic', [
                     field('Route router traffic through Xray', routerProxy),
                     button('Save & apply router traffic', () => {
-                        void self.perform(api.setRouterProxy(routerProxy.value === '1'), 'Router traffic setting saved.');
+                        void self.perform(api.setRouterProxy(routerProxy.value === '1'), translate('Router traffic setting saved.'));
                     }),
-                    text('p', 'Applies immediately when connected or at the next connection. Proxies outbound TCP and UDP from the router. Local traffic, DNS on port 53, and replies to incoming connections stay direct.', 'vpn-muted'),
+                    text('p', translate('Applies immediately when connected or at the next connection. Proxies outbound TCP and UDP from the router. Local traffic, DNS on port 53, and replies to incoming connections stay direct.'), 'vpn-muted'),
                 ]),
                 card('Public IP lookup', [
                     field('Display public IP', publicIp),
                     button('Save public IP setting', () => {
                         if (publicIp.value === '1' &&
-                            !confirm('This sends a request to checkip.amazonaws.com to read the router’s public IP. Continue?')) {
+                            !confirm(translate('This sends a request to checkip.amazonaws.com to read the router’s public IP. Continue?'))) {
                             return;
                         }
-                        void self.perform(api.setPublicIp(publicIp.value === '1'), 'Public IP setting saved');
+                        void self.perform(api.setPublicIp(publicIp.value === '1'), translate('Public IP setting saved'));
                     }),
-                    text('p', 'The lookup stays disabled until you enable it here.', 'vpn-muted'),
+                    text('p', translate('The lookup stays disabled until you enable it here.'), 'vpn-muted'),
                 ]),
                 card('Subscription update schedule', [
                     field('Refresh subscriptions automatically', autoUpdate),
                     field('Subscription refresh interval', updateHours),
                     button('Save subscription schedule', () => {
-                        void self.perform(api.setAutoUpdate(autoUpdate.value === '1', Number(updateHours.value)), 'Subscription schedule saved');
+                        void self.perform(api.setAutoUpdate(autoUpdate.value === '1', Number(updateHours.value)), translate('Subscription schedule saved'));
                     }),
-                    text('p', 'When enabled, the router periodically downloads saved HTTPS subscription URLs. Local pasted feeds are not refreshed.', 'vpn-muted'),
+                    text('p', translate('When enabled, the router periodically downloads saved HTTPS subscription URLs. Local pasted feeds are not refreshed.'), 'vpn-muted'),
                 ]),
                 this.renderXrayOptions(),
             ]);
@@ -1409,13 +1733,13 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 });
             let dnsServers;
             const dnsMode = select([
-                ['current', 'Keep current Xray DNS servers'],
-                ['udp', 'UDP DNS'],
-                ['tcp', 'TCP DNS'],
-                ['tcp-local', 'TCP DNS (direct/local)'],
-                ['doh', 'DNS over HTTPS (DoH)'],
-                ['doh-local', 'DoH (direct/local)'],
-                ['doq-local', 'DNS over QUIC (direct/local)'],
+                ['current', translate('Keep current Xray DNS servers')],
+                ['udp', translate('UDP DNS')],
+                ['tcp', translate('TCP DNS')],
+                ['tcp-local', translate('TCP DNS (direct/local)')],
+                ['doh', translate('DNS over HTTPS (DoH)')],
+                ['doh-local', translate('DoH (direct/local)')],
+                ['doq-local', translate('DNS over QUIC (direct/local)')],
             ], draft.dns.mode, {
                 change: (ev) => {
                     draft.dns.mode = ev.target.value;
@@ -1443,21 +1767,21 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             }
             dnsServers = node('textarea', dnsServerAttrs, [draft.dns.servers || '']);
             const queryStrategy = select([
-                ['current', 'Keep current strategy'],
-                ['UseIP', 'IPv4 and IPv6'],
-                ['UseIPv4', 'IPv4 only'],
-                ['UseIPv6', 'IPv6 only'],
-                ['UseSystem', 'Follow system gateways'],
+                ['current', translate('Keep current strategy')],
+                ['UseIP', translate('IPv4 and IPv6')],
+                ['UseIPv4', translate('IPv4 only')],
+                ['UseIPv6', translate('IPv6 only')],
+                ['UseSystem', translate('Follow system gateways')],
             ], draft.dns.queryStrategy, {
                 change: (ev) => {
                     draft.dns.queryStrategy = ev.target.value;
                 },
             });
             const domainStrategy = select([
-                ['current', 'Keep current strategy'],
-                ['AsIs', 'Match domain names only'],
-                ['IPIfNonMatch', 'Resolve if no domain rule matches'],
-                ['IPOnDemand', 'Resolve when an IP rule is reached'],
+                ['current', translate('Keep current strategy')],
+                ['AsIs', translate('Match domain names only')],
+                ['IPIfNonMatch', translate('Resolve if no domain rule matches')],
+                ['IPOnDemand', translate('Resolve when an IP rule is reached')],
             ], draft.routing.domainStrategy, {
                 change: (ev) => {
                     draft.routing.domainStrategy = ev.target.value;
@@ -1504,7 +1828,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     ]);
                 }
                 if (!choices.length) {
-                    choices = [['', 'No Xray outbounds found']];
+                    choices = [['', translate('No Xray outbounds found')]];
                 }
                 const action = select(choices, rule.outboundTag, {
                     change: (ev) => {
@@ -1512,10 +1836,10 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     },
                 });
                 const network = select([
-                    ['', 'Any network'],
+                    ['', translate('Any network')],
                     ['tcp', 'TCP'],
                     ['udp', 'UDP'],
-                    ['tcp,udp', 'TCP and UDP'],
+                    ['tcp,udp', translate('TCP and UDP')],
                 ], rule.network || '', {
                     change: (ev) => {
                         rule.network = ev.target.value;
@@ -1523,7 +1847,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 });
                 return node('section', { class: 'vpn-rule-row' }, [
                     node('div', { class: 'vpn-rule-title' }, [
-                        text('strong', 'Rule ' + (index + 1)),
+                        text('strong', translate('Rule ') + (index + 1)),
                     ]),
                     field('Domains (comma-separated)', input('geosite:cn, domain:example.com', rule.domain || '', 'text', {
                         input: (ev) => {
@@ -1549,7 +1873,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                                 draft.routing.rules.splice(index - 1, 0, rule);
                                 self.draw();
                             }
-                        }, '', { title: 'Move rule up', disabled: index === 0 }),
+                        }, '', { title: translate('Move rule up'), disabled: index === 0 }),
                         button('↓', () => {
                             if (index < draft.routing.rules.length - 1) {
                                 draft.routing.rules.splice(index, 1);
@@ -1557,7 +1881,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                                 self.draw();
                             }
                         }, '', {
-                            title: 'Move rule down',
+                            title: translate('Move rule down'),
                             disabled: index === draft.routing.rules.length - 1,
                         }),
                         button('Remove', () => {
@@ -1569,7 +1893,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
             });
             const save = button('Apply DNS and routing settings', () => {
                 if (self.status.xray?.running &&
-                    !confirm('Applying these settings restarts Xray. VPN connections may briefly drop. Continue?')) {
+                    !confirm(translate('Applying these settings restarts Xray. VPN connections may briefly drop. Continue?'))) {
                     return;
                 }
                 const options = {
@@ -1589,17 +1913,17 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     assertRpcSuccess(result);
                     self.xrayOptionsDraft = null;
                     notify(result.restarted
-                        ? 'DNS and routing saved; Xray restarted'
-                        : 'DNS and routing saved', 'info');
+                        ? translate('DNS and routing saved; Xray restarted')
+                        : translate('DNS and routing saved'), 'info');
                     return self.refreshAll();
                 })
                     .catch((error) => {
-                    notify(error.message || 'Could not save Xray settings', 'error');
+                    notify(error.message || translate('Could not save Xray settings'), 'error');
                 });
             }, 'cbi-button-action');
             const reset = button('Restore existing Xray DNS and routing', () => {
                 if (self.status.xray?.running &&
-                    !confirm('Restoring the original Xray DNS and routing restarts Xray. Continue?')) {
+                    !confirm(translate('Restoring the original Xray DNS and routing restarts Xray. Continue?'))) {
                     return;
                 }
                 const options = {
@@ -1611,25 +1935,28 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     },
                 };
                 self.xrayOptionsDraft = null;
-                void self.perform(api.saveXrayOptions(options), 'Existing Xray DNS and routing restored');
+                void self.perform(api.saveXrayOptions(options), translate('Existing Xray DNS and routing restored'));
             });
             return card('Xray DNS and routing', [
-                text('p', 'Enter one DNS server per line. UDP/TCP and DoQ accept an IP or hostname with an optional port; DoH requires an HTTPS URL. The direct/local modes bypass Xray routing and use the router’s WAN path.', 'vpn-muted'),
+                text('p', translate('Enter one DNS server per line. UDP/TCP and DoQ accept an IP or hostname with an optional port; DoH requires an HTTPS URL. The direct/local modes bypass Xray routing and use the router’s WAN path.'), 'vpn-muted'),
                 field('DNS transport', dnsMode),
                 field('DNS servers', dnsServers),
                 field('Address query strategy', queryStrategy),
                 field('Domain matching strategy', domainStrategy),
-                text('p', 'Vasle rules are checked from top to bottom. Keep one or more match fields empty to match only the fields you enter. For domain-based IP matching, use IPIfNonMatch or IPOnDemand. DNS interception and private-network bypass rules remain protected.', 'vpn-muted'),
+                text('p', translate('Vasle rules are checked from top to bottom. Keep one or more match fields empty to match only the fields you enter. For domain-based IP matching, use IPIfNonMatch or IPOnDemand. DNS interception and private-network bypass rules remain protected.'), 'vpn-muted'),
                 node('div', { class: 'vpn-rule-list' }, ruleRows.length
                     ? ruleRows
-                    : [text('p', 'No additional Vasle rules.', 'vpn-muted')]),
+                    : [text('p', translate('No additional Vasle rules.'), 'vpn-muted')]),
                 node('section', { class: 'vpn-active-routing' }, [
-                    text('h4', 'Active Xray rules'),
-                    text('p', 'Rules are checked in order. Edit changes the selected existing rule and restarts Xray after validation. DNS interception and private-network bypass rules are protected.', 'vpn-muted'),
-                    text('p', 'Domain strategy: ' + (activeRouting.domainStrategy || 'AsIs'), 'vpn-muted'),
+                    text('h4', translate('Active Xray rules')),
+                    text('p', translate('Rules are checked in order. Edit changes the selected existing rule and restarts Xray after validation. DNS interception and private-network bypass rules are protected.'), 'vpn-muted'),
+                    text('p', translate('Domain strategy: ') +
+                        (activeRouting.domainStrategy || 'AsIs'), 'vpn-muted'),
                     node('div', { class: 'vpn-active-rule-list' }, activeRules.length
                         ? activeRuleRows
-                        : [text('p', 'No active Xray routing rules.', 'vpn-muted')]),
+                        : [
+                            text('p', translate('No active Xray routing rules.'), 'vpn-muted'),
+                        ]),
                 ]),
                 button('Add routing rule', () => {
                     const target = tags.includes('proxy') ? 'proxy' : tags[0] || '';
@@ -1643,7 +1970,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                     self.draw();
                 }),
                 node('div', { class: 'vpn-actions' }, [save, reset]),
-                text('p', 'Supported DNS transports: UDP, TCP, DoH, and local DoQ. DNS-over-TLS is not exposed by this Xray DNS configuration. Use the installed Xray outbounds as routing targets.', 'vpn-muted'),
+                text('p', translate('Supported DNS transports: UDP, TCP, DoH, and local DoQ. DNS-over-TLS is not exposed by this Xray DNS configuration. Use the installed Xray outbounds as routing targets.'), 'vpn-muted'),
             ]);
         },
         renderXrayRoutingRuleEditor() {
@@ -1668,17 +1995,17 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 },
             });
             const network = select([
-                ['', 'Any network'],
+                ['', translate('Any network')],
                 ['tcp', 'TCP'],
                 ['udp', 'UDP'],
-                ['tcp,udp', 'TCP and UDP'],
+                ['tcp,udp', translate('TCP and UDP')],
             ], draft.network, {
                 change: (ev) => {
                     draft.network = ev.target.value;
                 },
             });
             return node('div', { class: 'vpn-active-rule-editor' }, [
-                text('p', 'Edit this existing rule. Other Xray fields are kept as they are.', 'vpn-muted'),
+                text('p', translate('Edit this existing rule. Other Xray fields are kept as they are.'), 'vpn-muted'),
                 field('Domains (comma-separated)', input('domain:example.com, regexp:.*\\.ir$', draft.domain, 'text', {
                     input: (ev) => {
                         draft.domain = ev.target.value;
@@ -1709,7 +2036,7 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                 node('div', { class: 'vpn-actions' }, [
                     button('Save rule', () => {
                         if (self.status.xray?.running &&
-                            !confirm('Saving this rule restarts Xray. VPN connections may briefly drop. Continue?')) {
+                            !confirm(translate('Saving this rule restarts Xray. VPN connections may briefly drop. Continue?'))) {
                             return;
                         }
                         const rule = {
@@ -1727,12 +2054,12 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                             assertRpcSuccess(result);
                             self.xrayRoutingRuleDraft = null;
                             notify(result.restarted
-                                ? 'Xray rule saved; Xray restarted'
-                                : 'Xray rule saved', 'info');
+                                ? translate('Xray rule saved; Xray restarted')
+                                : translate('Xray rule saved'), 'info');
                             return self.refreshAll();
                         })
                             .catch((error) => {
-                            notify(error.message || 'Could not save Xray rule', 'error');
+                            notify(error.message || translate('Could not save Xray rule'), 'error');
                         });
                     }, 'cbi-button-action'),
                     button('Cancel', () => {
@@ -1779,16 +2106,20 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                         });
                     }),
                     diag.dns
-                        ? text('p', 'DNS: ' +
+                        ? text('p', translate('DNS: ') +
                             (diag.dns.ok ? 'OK' : 'Failed') +
                             ' · ' +
                             diag.dns.summary)
-                        : text('p', 'Run checks to inspect DNS, Xray, transparent proxy, and optional Firefox VPN.'),
+                        : text('p', translate('Run checks to inspect DNS, Xray, transparent proxy, and optional Firefox VPN.')),
                     diag.dns
                         ? node('div', { class: 'vpn-stat-grid' }, [
-                            this.statCard('Xray service', diag.xray ? 'Running' : 'Stopped'),
-                            this.statCard('Traffic interception', diag.transparent_proxy ? 'Active' : 'Inactive'),
-                            this.statCard('Firefox VPN core', diag.firefox ? 'Running' : 'Stopped or unavailable'),
+                            this.statCard('Xray service', diag.xray ? translate('Running') : translate('Stopped')),
+                            this.statCard('Traffic interception', diag.transparent_proxy
+                                ? translate('Active')
+                                : translate('Inactive')),
+                            this.statCard('Firefox VPN core', diag.firefox
+                                ? translate('Running')
+                                : translate('Stopped or unavailable')),
                         ])
                         : '',
                 ]),
@@ -1801,16 +2132,18 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
                             self.logResult = result;
                             self.draw();
                         })
-                            .catch(() => notify('Could not load service logs', 'error'));
+                            .catch(() => notify(translate('Could not load service logs'), 'error'));
                     }),
                     button('Hide displayed logs', () => {
                         self.logResult = undefined;
                         self.draw();
                     }),
-                    node('pre', { class: 'vpn-log' }, [logText || 'No logs loaded.']),
+                    node('pre', { class: 'vpn-log' }, [
+                        logText || translate('No logs loaded.'),
+                    ]),
                 ]),
                 card('Support information', [
-                    text('p', 'Xray, transparent proxy, and Arman VPN log entries are redacted before display. Authentication tokens, subscription URLs, and UUIDs are hidden.'),
+                    text('p', translate('Xray, transparent proxy, and Arman VPN log entries are redacted before display. Authentication tokens, subscription URLs, and UUIDs are hidden.')),
                 ]),
             ]);
         },
@@ -1818,5 +2151,5 @@ function createView({ actions, visibleServers, view, ui, poll, profile, element,
     return view.extend(methods);
 }
 
-return exports.createView({actions: exports.createActions, visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)});
+return exports.createView({translate: exports.translate, actions: exports.createActions, visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)});
 }

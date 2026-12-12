@@ -14,7 +14,8 @@ export function createActions(
   api: Api,
   ui: Dependencies['ui'],
   {text, button, node}: ReturnType<Dependencies['components']>,
-  notify: (message: string, type?: string) => void
+  notify: (message: string, type?: string) => void,
+  translate: (label: string, ...values: (string | number)[]) => string
 ) {
   function assertRpcSuccess(result: unknown) {
     if (
@@ -24,7 +25,7 @@ export function createActions(
       result.result === false &&
       !('error' in result && result.error)
     )
-      throw new Error('Operation failed');
+      throw new Error(translate('Operation failed'));
     if (
       result &&
       typeof result === 'object' &&
@@ -38,24 +39,28 @@ export function createActions(
   async function waitForRefresh(job: Awaited<ReturnType<Api['refreshAll']>>) {
     assertRpcSuccess(job);
     const token = job.token;
-    if (!token) throw new Error('Subscription update did not start');
+    if (!token) throw new Error(translate('Subscription update did not start'));
     let progress = await api.refreshProgress(token);
     assertRpcSuccess(progress);
     if (progress.running) {
-      const label = text('span', 'Updating subscriptions… ');
+      const label = text('span', translate('Updating subscriptions… '));
       const cancel = button('Cancel', async () => {
         try {
           assertRpcSuccess(await api.cancelRefresh(token));
-          label.textContent = 'Update cancelled';
+          label.textContent = translate('Update cancelled');
         } catch {
-          notify('Could not cancel update', 'error');
+          notify(translate('Could not cancel update'), 'error');
         }
       });
       const notice = node('div', {}, [label, cancel]);
       ui.addNotification(null, notice, 'info');
       try {
         while (progress.running) {
-          label.textContent = `Updated ${progress.results.length} of ${progress.total} subscriptions `;
+          label.textContent = translate(
+            'Updated {0} of {1} subscriptions ',
+            progress.results.length,
+            progress.total
+          );
           await new Promise<void>((resolve) =>
             window.setTimeout(resolve, 1500)
           );
@@ -67,7 +72,7 @@ export function createActions(
       }
     }
     if (!Array.isArray(progress.results))
-      throw new Error('Update status unavailable');
+      throw new Error(translate('Update status unavailable'));
     return progress;
   }
 
@@ -76,7 +81,7 @@ export function createActions(
     if (progress.cancelled) return null;
     const result = progress.results[0];
     assertRpcSuccess(result);
-    if (!result?.count) throw new Error('No servers imported');
+    if (!result?.count) throw new Error(translate('No servers imported'));
     return {
       count: result.count,
       duplicates: result.duplicates || 0,
@@ -150,11 +155,11 @@ export function createActions(
       return promise
         .then((result) => {
           assertRpcSuccess(result);
-          notify(message || 'Done', 'info');
+          notify(message || translate('Done'), 'info');
           return self.refreshAll();
         })
         .catch((error) => {
-          notify(error.message || 'Operation failed', 'error');
+          notify(error.message || translate('Operation failed'), 'error');
         });
     },
 
@@ -162,9 +167,9 @@ export function createActions(
       if (
         provider !== 'direct' &&
         !confirm(
-          'Switch the router’s LAN traffic to ' +
+          translate('Switch the router’s LAN traffic to ') +
             provider +
-            '? Current connections may briefly reset.'
+            translate('? Current connections may briefly reset.')
         )
       ) {
         return;
@@ -172,8 +177,8 @@ export function createActions(
       void this.perform(
         api.setProvider(provider),
         provider === 'direct'
-          ? 'Direct Internet selected'
-          : provider + ' provider selected'
+          ? translate('Direct Internet selected')
+          : provider + translate(' provider selected')
       );
     },
 
@@ -183,19 +188,21 @@ export function createActions(
         .then((result) => {
           if (!result) return self.refreshAll();
           notify(
-            'Updated ' +
-              sub.name +
-              ': ' +
-              result.count +
-              ' servers, ' +
-              result.duplicates +
-              ' duplicates skipped',
+            translate(
+              'Updated {0}: {1} servers, {2} duplicates skipped',
+              sub.name,
+              result.count,
+              result.duplicates
+            ),
             'info'
           );
           return self.refreshAll();
         })
         .catch((error) =>
-          notify(error.message || 'Subscription update failed', 'error')
+          notify(
+            error.message || translate('Subscription update failed'),
+            'error'
+          )
         );
     },
 
@@ -212,16 +219,21 @@ export function createActions(
           })
           .then((result) => {
             assertRpcSuccess(result);
-            notify('Connected to ' + server.name, 'info');
+            notify(translate('Connected to ') + server.name, 'info');
             return self.refreshAll();
           })
           .catch((error) => {
-            notify(error.message || 'Could not connect to server', 'error');
+            notify(
+              error.message || translate('Could not connect to server'),
+              'error'
+            );
           });
       }
       if (
         (this.status.provider || 'direct') !== 'xray' &&
-        !confirm('Connect the router’s LAN traffic to ' + server.name + '?')
+        !confirm(
+          translate('Connect the router’s LAN traffic to ') + server.name + '?'
+        )
       ) {
         return;
       }

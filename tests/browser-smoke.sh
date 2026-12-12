@@ -13,7 +13,7 @@ cat <<'HTML'
 </style><body><script>
 window.onerror = message => dump('ERROR '+message+'\n');
 const view={extend:x=>x},ui={},profile={},L={};
-const _=label=>label==='Subscriptions'?'اشتراک‌ها':label;
+const _=label=>label;
 let tick;
 const poll={add:fn=>tick=fn},rpc={declare:()=>async()=>({provider:'direct'})};
 function E(tag,attrs,children){
@@ -35,9 +35,11 @@ function check(ok,label){if(!ok)throw Error(label)}
   check(innerWidth<=400,'viewport');
   for(const dir of ['ltr','rtl']){
     document.documentElement.dir=dir;
-    const root=dashboard.render([{provider:'direct'},{subscriptions:[],servers:[]}]);
+    document.documentElement.lang=dir==='rtl'?'fa-IR':'en';
+    const root=dashboard.render([{provider:'direct',selected:{name:'Settings'}},{subscriptions:[],servers:[]}]);
     document.body.replaceChildren(root);
     const current=()=>root.querySelector('[aria-current="page"]');
+    check(root.querySelector('.vpn-hero-server').textContent==='Settings','user data');
     current().focus();
     const overview=root.querySelector('.vpn-content');
     await tick();
@@ -46,8 +48,9 @@ function check(ok,label){if(!ok)throw Error(label)}
     const key=k=>current().dispatchEvent(new KeyboardEvent('keydown',{key:k}));
     key(dir==='rtl'?'ArrowLeft':'ArrowRight');
     check(dashboard.tab==='Subscriptions' && current()===document.activeElement,'navigation');
-    check(current().textContent==='اشتراک‌ها','translation');
+    check(current().textContent===(dir==='rtl'?'اشتراک‌ها':'Subscriptions'),'translation');
     const input=root.querySelector('input');
+    check(input.placeholder===(dir==='rtl'?'نام اشتراک':'Subscription name'),'placeholder');
     input.focus();
     input.value='fixture draft';
     await tick();

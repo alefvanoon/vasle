@@ -43,10 +43,11 @@ await output(
 await output(
   'view/vasle',
   ['view', 'rpc', 'ui', 'poll', 'vasle.profile as profile'],
-  (await compiled('components')) +
+  (await compiled('i18n')) +
+    (await compiled('components')) +
     (await compiled('servers')) +
     (await compiled('rpc')) +
     (await compiled('actions')) +
     (await compiled('view')),
-  'exports.createView({actions: exports.createActions, visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)})'
+  'exports.createView({translate: exports.translate, actions: exports.createActions, visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)})'
 );

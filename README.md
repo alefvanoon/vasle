@@ -99,6 +99,10 @@ make check
 
 See the [development guide](docs/development.md) for test coverage and the [changelog](CHANGELOG.md) for project changes.
 
+## Interface language
+
+Vasle uses LuCI translations first. For Persian pages (`fa` or `fa-IR`), it also includes a fallback catalog in `frontend/i18n.ts`. Untranslated text falls back to English. Server names, subscription names and log contents retain their original text.
+
 ## Tunnel counters
 
 Disconnect Vasle and open **Settings → Tunnel traffic** to enable counters. When connected to Xray, Overview reports the proxy outbound's upload and download since Xray started. These totals include health probes and reset on process restart. WAN counters cover the whole interface. Missing tunnel data appears as unavailable.

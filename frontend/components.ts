@@ -14,10 +14,10 @@ export type CreateElement = <Tag extends keyof HTMLElementTagNameMap>(
   children: Child[]
 ) => HTMLElementTagNameMap[Tag];
 
-declare const _: ((label: string) => string) | undefined;
-
-export function createComponents(element: CreateElement) {
-  const translate = typeof _ === 'function' ? _ : (label: string) => label;
+export function createComponents(
+  element: CreateElement,
+  translate: (label: string) => string
+) {
   function node<Tag extends keyof HTMLElementTagNameMap>(
     tag: Tag,
     attrs?: Attributes<HTMLElementTagNameMap[Tag]>,
@@ -136,7 +136,7 @@ export function createComponents(element: CreateElement) {
         : 'no outbound target');
     const fields = [
       ['Domains', rule.domain],
-      ['IP ranges', rule.ip],
+      [translate('IP ranges'), rule.ip],
       ['Ports', rule.port],
       ['Network', rule.network],
       ['Protocols', rule.protocol],
@@ -151,7 +151,7 @@ export function createComponents(element: CreateElement) {
     return node('section', {class: 'vpn-active-rule'}, [
       node('div', {class: 'vpn-active-rule-head'}, [
         node('strong', {}, [
-          'Rule ' + (index + 1),
+          translate('Rule ') + (index + 1),
           rule.protected ? ' · Protected' : '',
         ]),
         node('div', {class: 'vpn-active-rule-tools'}, [
@@ -171,7 +171,7 @@ export function createComponents(element: CreateElement) {
               );
             })
           )
-        : text('p', 'Matches all traffic', 'vpn-muted'),
+        : text('p', translate('Matches all traffic'), 'vpn-muted'),
       editor || '',
     ]);
   }
