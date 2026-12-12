@@ -11,15 +11,15 @@ endif
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vasle
-PKG_RELEASE:=10
+PKG_RELEASE:=1
 PKG_LICENSE:=Unspecified
 PKG_MAINTAINER:=Vasle contributors
-PKGARCH:=all
 PKG_SKIP_DOWNLOAD:=1
 
 include $(INCLUDE_DIR)/package.mk
 
 define Package/luci-app-vasle
+	PKGARCH:=all
 	SECTION:=luci
 	CATEGORY:=LuCI
 	SUBMENU:=3. Applications

@@ -13,7 +13,7 @@ const recipe = fs.readFileSync(
 
 test('standard LuCI package uses the Vasle name and installs every listed runtime component', () => {
   assert.match(recipe, /^PKG_NAME:=luci-app-vasle$/m);
-  assert.match(recipe, /PKGARCH:=all/);
+  assert.match(recipe, /define Package\/luci-app-vasle\n\s*PKGARCH:=all/);
   assert.match(recipe, /\/etc\/config\/vasle/);
   assert.match(recipe, /\/etc\/vasle\/data\.json/);
   assert.match(recipe, /luci\.vasle/);

@@ -1,6 +1,14 @@
 # Vasle development progress
 
-Updated: 2026-12-11
+Updated: 2026-12-12
+
+Signing keys have been generated locally. Only public keys are included in source. The owner reports that GitHub signing secrets are configured. A signed GitHub draft, real IPK verification and clean OpenWrt installation tests are pending. Host signing checks used a rebuilt noarch APK and synthetic IPKs with disposable keys.
+
+## Phase 4A and 4B
+
+The cleaned main and Dependabot branches passed the restricted-path check. Pull request #1 retained old references at the last check. Treat historical private material as exposed. Credential rotation and a full content scan remain unverified.
+
+Host checks cover the refresh worker with simulated storage and RPC, selection preservation, fallback recovery, cron failures and Firefox form polling. The update job is temporary. Verify the complete worker lifecycle on isolated OpenWrt before release.
 
 ## Current state
 
@@ -10,10 +18,8 @@ The root installer and standard OpenWrt package recipe are present but no releas
 
 ## Privacy and release blockers
 
-- The tracked router backup is still present in the local workspace at `backups/router-prechange-20261210.tar.gz` with restrictive local permissions and is excluded from new distribution. Its deletion is staged from the current index, but the initial Git commit still contains it. Do not inspect/package it or rewrite history without owner approval; public release is blocked until history is remediated.
 - Legacy router config/data was moved from tracked source paths to ignored `local-private/legacy-router-state/`; migration uses runtime paths and tests use sanitized fixtures. Historical IPKs remain locally under ignored `dist/` and are removed from the current index.
 - The current source tree has no license or copyright grant. A GPL-3.0-or-later proposal is documented but no license text has been added pending rights-holder confirmation.
-- The configured Git remote has not been fetched or used. Do not copy its identity into release metadata. There is no confirmed public owner/repository URL or release signing setup.
 - The package recipe built locally with the official OpenWrt 25.12.6 Filogic SDK after normalizing the prerelease version for APK. The package was not installed or executed on OpenWrt. The README install command is intentionally a placeholder and fails closed until a publisher configures the source and compatible release assets.
 - The initial independent release review found that APK trust currently depends on a preconfigured trusted keyring; the installer does not bootstrap or pin a Vasle signing key. A clean-router authenticated APK flow is still blocked.
 

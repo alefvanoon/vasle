@@ -1,6 +1,6 @@
 #!/bin/sh
 # Standalone Vasle installer for OpenWrt.
-# Release assets use a per-target manifest. See docs/installation.md for the format.
+# Release assets use a per-release manifest. See docs/installation.md for the format.
 
 set -eu
 umask 077
@@ -37,13 +37,12 @@ Environment:
   VERSION                    Exact version; same as --version.
   VASLE_REPOSITORY           GitHub owner/repository; must be configured by the publisher.
   VASLE_RELEASE_BASE_URL     HTTPS release base URL; overrides the repository URL.
-  VASLE_USIGN_PUBLIC_KEY     Trusted usign public key file required for opkg releases.
+  VASLE_USIGN_PUBLIC_KEY     Optional local copy of the pinned opkg public key.
 
 The installer preserves existing settings and does not enable traffic interception.
-It requires a published, target-specific signed release. SHA-256 checksums detect
+It requires a published, version-specific signed release. SHA-256 checksums detect
 damaged downloads but do not authenticate the publisher. apk verifies package trust
-through its configured keyring. opkg installs are blocked unless a detached usign
-signature over the manifest verifies against VASLE_USIGN_PUBLIC_KEY.
+with a temporary keyring. opkg requires a detached usign signature on the manifest.
 EOF
 }
 
@@ -128,10 +127,7 @@ else
 fi
 [ -n "$PKG_ARCH" ] || fail "could not determine package architecture"
 
-TARGET_SLUG=$(printf '%s' "$DIST_TARGET" | tr '/ ' '__')
-RELEASE_SLUG=$(printf '%s' "$DIST_RELEASE" | tr '/ ' '__')
-ARCH_SLUG=$(printf '%s' "$PKG_ARCH" | tr '/ ' '__')
-MANIFEST_NAME="vasle-manifest-${PKG_MANAGER}-${RELEASE_SLUG}-${TARGET_SLUG}-${ARCH_SLUG}.txt"
+MANIFEST_NAME="vasle-manifest-${PKG_MANAGER}-${DIST_RELEASE}.txt"
 if [ "$VERSION" = latest ]; then
 	MANIFEST_URL="$VASLE_RELEASE_BASE_URL/latest/download/$MANIFEST_NAME"
 else
@@ -216,9 +212,14 @@ MANIFEST_FILE="$TMP_DIR/manifest.txt"
 PACKAGE_FILE="$TMP_DIR/package"
 fetch_https "$MANIFEST_URL" "$MANIFEST_FILE" || fail "could not download a compatible release manifest; no changes were made"
 
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 if [ "$PKG_MANAGER" = opkg ]; then
-	[ -n "$VASLE_USIGN_PUBLIC_KEY" ] || fail "opkg releases require a pre-provisioned Vasle usign public key; refusing unsigned installation"
+	if [ -z "$VASLE_USIGN_PUBLIC_KEY" ]; then
+		VASLE_USIGN_PUBLIC_KEY="$TMP_DIR/vasle-usign.pub"
+		fetch_https "${MANIFEST_URL%/*}/vasle-usign.pub" "$VASLE_USIGN_PUBLIC_KEY" || fail "could not download usign key"
+	fi
 	[ -r "$VASLE_USIGN_PUBLIC_KEY" ] || fail "cannot read VASLE_USIGN_PUBLIC_KEY; refusing unsigned installation"
+	[ "$(sha256sum "$VASLE_USIGN_PUBLIC_KEY" | awk '{print $1}')" = c1a3c49a6c9589aa1c7a3e57c780e1cdee902318cd0e10eb9b922f92b93538fa ] || fail "unexpected usign key"
 	command -v usign >/dev/null 2>&1 || fail "usign is unavailable; refusing unsigned installation"
 	MANIFEST_SIGNATURE="$TMP_DIR/manifest.txt.sig"
 	fetch_https "$MANIFEST_URL.sig" "$MANIFEST_SIGNATURE" || fail "could not download the signed manifest; refusing installation"
@@ -235,9 +236,7 @@ manifest_value() {
 
 M_VERSION=$(manifest_value version) || fail "manifest has missing or duplicate version field"
 M_RELEASE=$(manifest_value openwrt_release) || fail "manifest has missing or duplicate OpenWrt release field"
-M_TARGET=$(manifest_value target) || fail "manifest has missing or duplicate target field"
 M_MANAGER=$(manifest_value package_manager) || fail "manifest has missing or duplicate package manager field"
-M_ARCH=$(manifest_value architecture) || fail "manifest has missing or duplicate architecture field"
 M_PACKAGE=$(manifest_value package) || fail "manifest has missing or duplicate package field"
 M_SHA256=$(manifest_value sha256) || fail "manifest has missing or duplicate SHA-256 field"
 M_MIN_FREE=$(manifest_value min_free_kb) || fail "manifest has missing or duplicate minimum storage field"
@@ -246,9 +245,7 @@ M_MIN_MEM=$(manifest_value min_mem_kb) || fail "manifest has missing or duplicat
 valid_version "$M_VERSION" || fail "manifest contains an invalid version"
 [ "$VERSION" = latest ] || [ "$VERSION" = "$M_VERSION" ] || fail "manifest version does not match requested version"
 [ "$M_RELEASE" = "$DIST_RELEASE" ] || fail "release manifest is for OpenWrt $M_RELEASE, not $DIST_RELEASE"
-[ "$M_TARGET" = "$DIST_TARGET" ] || fail "release manifest is for target $M_TARGET, not $DIST_TARGET"
 [ "$M_MANAGER" = "$PKG_MANAGER" ] || fail "release manifest uses $M_MANAGER, not $PKG_MANAGER"
-[ "$M_ARCH" = "$PKG_ARCH" ] || fail "release manifest is for package architecture $M_ARCH, not $PKG_ARCH"
 case "$M_PACKAGE" in
 	luci-app-vasle_*_all.apk|luci-app-vasle_*_all.ipk) ;;
 	*) fail "manifest package name is invalid" ;;
@@ -266,21 +263,25 @@ case "$M_MIN_MEM" in ''|*[!0-9]*) fail "manifest minimum memory is invalid" ;; e
 [ "$MEM_KB" -ge "$M_MIN_MEM" ] || fail "insufficient available memory (need ${M_MIN_MEM} KiB, have ${MEM_KB} KiB)"
 
 case "$PKG_MANAGER:$M_PACKAGE" in
-	apk:*.apk|opkg:*.ipk) ;;
+	apk:luci-app-vasle_"${M_VERSION}"-openwrt-"${DIST_RELEASE}"_all.apk|opkg:luci-app-vasle_"${M_VERSION}"-openwrt-"${DIST_RELEASE}"_all.ipk) ;;
 	*) fail "manifest package format does not match this package manager" ;;
 esac
 
 PACKAGE_FILE="$TMP_DIR/$M_PACKAGE"
 PACKAGE_URL=$(printf '%s/%s' "${MANIFEST_URL%/*}" "$M_PACKAGE")
 fetch_https "$PACKAGE_URL" "$PACKAGE_FILE" || fail "package download failed; no package was installed"
-if ! command -v sha256sum >/dev/null 2>&1; then
-	fail "sha256sum is unavailable; refusing to install an unverifiable package"
-fi
 ACTUAL_SHA256=$(sha256sum "$PACKAGE_FILE" | awk '{ print $1 }')
 [ "$(printf '%s' "$ACTUAL_SHA256" | tr 'A-F' 'a-f')" = "$(printf '%s' "$M_SHA256" | tr 'A-F' 'a-f')" ] || fail "package checksum mismatch; refusing installation"
 
 say "Refreshing $PKG_MANAGER package indexes to resolve Xray and kernel dependencies"
 if [ "$PKG_MANAGER" = apk ]; then
+	APK_KEYS="$TMP_DIR/keys"
+	mkdir "$APK_KEYS"
+	fetch_https "${MANIFEST_URL%/*}/vasle-apk.pem" "$APK_KEYS/vasle-apk.pem" || fail "could not download APK key"
+	[ "$(sha256sum "$APK_KEYS/vasle-apk.pem" | awk '{print $1}')" = af86fd8c0360b36f2c483bb32aece4592047aba6522169b8f4c52a8f9ed4ac3a ] || fail "unexpected APK key"
+	apk verify --keys-dir "$APK_KEYS" "$PACKAGE_FILE" || fail "publisher APK signature verification failed"
+	# Only add system keys after authenticating the local package independently.
+	cp -L /etc/apk/keys/* "$APK_KEYS/" || fail "could not copy trusted feed keys"
 	apk update || fail "could not refresh trusted APK package indexes; no package was installed"
 else
 	opkg update || fail "could not refresh trusted opkg package indexes; no package was installed"
@@ -336,9 +337,9 @@ say "Installing $M_PACKAGE through $PKG_MANAGER"
 INSTALL_TRANSACTION=1
 if [ "$PKG_MANAGER" = apk ]; then
 	if [ "$REPAIR" = 1 ]; then
-		apk add --reinstall "$PACKAGE_FILE"
+		apk add --keys-dir "$APK_KEYS" --reinstall "$PACKAGE_FILE"
 	else
-		apk add "$PACKAGE_FILE"
+		apk add --keys-dir "$APK_KEYS" "$PACKAGE_FILE"
 	fi
 else
 	if [ "$REPAIR" = 1 ]; then

@@ -9,6 +9,8 @@ Vasle is an engineering prerelease. It ships as the `luci-app-vasle` OpenWrt pac
 - [Security](#security)
 - [Background](#background)
 - [Install](#install)
+  - [Install script](#install-script)
+  - [Development build](#development-build)
   - [Dependencies](#dependencies)
 - [Usage](#usage)
   - [CLI](#cli)
@@ -27,7 +29,31 @@ Vasle brings VLESS and VMess profiles, subscription refresh, favorites, latency 
 
 ## Install
 
-A public installer release is pending a compatible signed package and publisher configuration. To build a development package from this checkout, link the Vasle package recipe under the matching OpenWrt SDK’s `package/` directory. Run the package build from the checkout root.
+**v0.1.0 is in preparation.** The download below requires the GitHub tag. Installation also requires a signed package and a matching device manifest. The provisional checks require 48 MiB of writable space and 96 MiB of available RAM.
+
+### Install script
+
+Once the tag is available, run these commands as root over SSH on OpenWrt. They download [install.sh](install.sh), verify its checksum, and preview the package lookup.
+
+```sh
+export VASLE_REPOSITORY=alefvanoon/vasle
+installer=$(mktemp /tmp/vasle-install.XXXXXX) &&
+  wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/v0.1.0/install.sh &&
+  echo "bdcf1e3ace10c3b0e42f06b6291cc9391f3ec67af82c075eaf55e5330edb8865  $installer" | sha256sum -c - &&
+  sh "$installer" --version 0.1.0 --dry-run
+```
+
+The preview reports the device, available storage, memory, and manifest URL. It does not check whether the package is published. Once signed packages are published, continue in the same shell after a successful preview. The installer checks the [publisher keys](docs/installation.md) against built-in SHA-256 fingerprints.
+
+```sh
+sh "$installer" --version 0.1.0
+```
+
+Review the prompt before confirming. Xray Core is installed automatically from the configured feeds if needed. Vasle waits for you to select a server and connect.
+
+### Development build
+
+To build from source, link `package/luci-app-vasle` into the matching OpenWrt SDK’s `package/` directory and run this from the checkout root.
 
 ```sh
 make package OPENWRT_BUILDROOT=/path/to/openwrt-sdk
@@ -62,7 +88,7 @@ Subscription refresh is available in LuCI. Application and Xray Core updates rem
 
 ## Contributing
 
-Send development questions to the project maintainer through the existing private collaboration channel. Local contributions are welcome. Public pull requests are pending licensing and repository publication approval. Follow the [contribution guide](CONTRIBUTING.md) and [repository instructions](AGENTS.md). Use Node.js 22.13 or newer in the 22.x series and npm for the host checks.
+Use the issue forms for sanitized bug reports and feature requests. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Code contributions are pending a licensing decision. Follow the [contribution guide](CONTRIBUTING.md) and [repository instructions](AGENTS.md). Use Node.js 22.13 or newer in the 22.x series and npm for the host checks.
 
 ```sh
 npm ci --ignore-scripts

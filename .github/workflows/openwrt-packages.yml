@@ -1,6 +1,8 @@
 name: OpenWrt packages
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       draft_release:
@@ -22,6 +24,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Require clean history before building a release
+        if: github.event_name == 'push' || inputs.draft_release
+        run: |
+          sh tools/check-history.sh
+          bash tools/install-gitleaks.sh
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-level=error --log-opts="--all" .
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -32,6 +42,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run check:frontend
+          make test syntax
 
   build:
     needs: frontend
@@ -59,7 +70,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate release request
-        if: inputs.draft_release
+        if: github.event_name == 'push' || inputs.draft_release
         env:
           RELEASE_ENABLED: ${{ vars.VASLE_DRAFT_RELEASE_ENABLED }}
         shell: bash
@@ -80,7 +91,6 @@ jobs:
       - name: Build architecture-independent package
         env:
           OPENWRT_VERSION: ${{ matrix.openwrt }}
-          DRAFT_RELEASE: ${{ inputs.draft_release }}
           PACKAGE_FORMAT: ${{ matrix.format }}
           SDK_ARCHIVE: ${{ matrix.sdk }}
           SDK_SHA256: ${{ matrix.sha256 }}
@@ -109,9 +119,6 @@ jobs:
           package="$sdk/${packages[0]}"
           cd "$GITHUB_WORKSPACE"
           sh tools/release-assets.sh "$OPENWRT_VERSION" "$package" "$output" package/release-targets.txt
-          if [[ "$DRAFT_RELEASE" == true ]]; then
-            compgen -G "$output/vasle-manifest-*.txt" > /dev/null
-          fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -120,18 +127,47 @@ jobs:
           if-no-files-found: error
 
   draft:
-    if: inputs.draft_release
+    if: github.event_name == 'push' || inputs.draft_release
     needs: build
     runs-on: ubuntu-24.04
     environment: release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Load signing tools from a fresh verified OpenWrt SDK
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/signing-sdk"
+          mkdir "$sdk"
+          curl -fsSL --retry 3 https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst -o "$sdk/sdk.tar.zst"
+          echo "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc  $sdk/sdk.tar.zst" | sha256sum -c -
+          tar -xf "$sdk/sdk.tar.zst" --strip-components=1 -C "$sdk"
+          mkdir "$RUNNER_TEMP/signing-tools"
+          for tool in apk usign; do
+            printf '#!/bin/sh\nexec "%s" "$@"\n' "$sdk/staging_dir/host/bin/$tool" > "$RUNNER_TEMP/signing-tools/$tool"
+            chmod 700 "$RUNNER_TEMP/signing-tools/$tool"
+          done
+          echo "$RUNNER_TEMP/signing-tools" >> "$GITHUB_PATH"
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: vasle-openwrt-*
           merge-multiple: true
-          path: assets
+          path: unsigned
+
+      - name: Sign packages and manifests and verify signatures
+        env:
+          VASLE_USIGN_PRIVATE_KEY: ${{ secrets.VASLE_USIGN_PRIVATE_KEY }}
+          VASLE_APK_PRIVATE_KEY: ${{ secrets.VASLE_APK_PRIVATE_KEY }}
+        run: |
+          export VASLE_USIGN_PUBLIC_KEY="$(cat package/keys/vasle-usign.pub)"
+          sh tools/sign-release.sh unsigned assets
+          cmp package/keys/vasle-apk.pub assets/vasle-apk.pem
+          cmp package/keys/vasle-usign.pub assets/vasle-usign.pub
 
       - name: Verify assets and create draft
         working-directory: assets
@@ -140,8 +176,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          sha256sum --check -- *.sha256
+          sha256sum --check SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
             --title "Vasle $GITHUB_REF_NAME" \
-            --notes "Development packages. Device compatibility and publisher trust are pending validation." \
+            --notes "Signed prerelease. Verify publisher keys and device compatibility before installing." \
             -- *

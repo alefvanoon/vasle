@@ -16,7 +16,7 @@ for (const [manager, format] of [
     const pkg = path.join(dir, 'sample.' + format);
     writeFileSync(pkg, 'fixture');
     const profiles = path.join(dir, 'targets');
-    writeFileSync(profiles, '1.2.3 example/test example_cpu 100 200');
+    writeFileSync(profiles, '1.2.3 ' + manager + ' 100 200');
     const build = spawnSync(
       'sh',
       ['tools/release-assets.sh', '1.2.3', pkg, dir, profiles],
@@ -46,8 +46,7 @@ ${validation}
         env: {
           ...process.env,
           VERSION: readFileSync('VERSION', 'utf8').trim(),
-          MANIFEST_FILE:
-            'vasle-manifest-' + manager + '-1.2.3-example_test-example_cpu.txt',
+          MANIFEST_FILE: 'vasle-manifest-' + manager + '-1.2.3.txt',
           DIST_TARGET: 'example/test',
           DIST_RELEASE: '1.2.3',
           PKG_ARCH: 'example_cpu',
@@ -59,5 +58,20 @@ ${validation}
       }
     );
     assert.equal(check.status, 0, check.stderr);
+    for (const invalid of [
+      '',
+      '1.2.3 ' + manager + ' 0 200',
+      ('1.2.3 ' + manager + ' 100 200\n').repeat(2),
+    ]) {
+      writeFileSync(profiles, invalid);
+      const bad = spawnSync('sh', [
+        'tools/release-assets.sh',
+        '1.2.3',
+        pkg,
+        dir,
+        profiles,
+      ]);
+      assert.notEqual(bad.status, 0);
+    }
   });
 }

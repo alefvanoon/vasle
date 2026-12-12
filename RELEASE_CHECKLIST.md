@@ -1,19 +1,20 @@
 # Vasle release checklist
 
-**Target:** `v1.0.0`
+**Target:** `v0.1.0`
 **Current release state:** NOT READY — an unsigned focused APK was installed on the owner's OpenWrt 25.12.6 Filogic router for a limited smoke check. This does not satisfy isolated-target, networking, publication-trust, or release verification gates.
-**Last reviewed:** 2026-12-11
+**Last reviewed:** 2026-12-12
 
-Do not mark an item complete without evidence. Distinguish host tests from isolated OpenWrt integration and physical hardware verification. No remote publication is authorized. A user-authorized installation of official OpenWrt `xray-core` 26.11.9 was performed on the user's OpenWrt 25.12.6 router. Vasle was not installed, Xray remains disabled and stopped, and no Vasle-owned network configuration was applied.
+Do not mark an item complete without evidence. Distinguish host tests from isolated OpenWrt integration and physical hardware verification. The owner authorized pushing main and the v0.1.0 tag to create a draft prerelease. Public release approval remains pending. A user-authorized installation of official OpenWrt `xray-core` 26.11.9 was performed on the user's OpenWrt 25.12.6 router. Vasle was not installed, Xray remains disabled and stopped, and no Vasle-owned network configuration was applied.
+
+Signing keys have been generated locally. Only public keys are included in source. The owner reports that GitHub signing secrets are configured. A signed GitHub draft, real IPK verification and clean OpenWrt installation tests are pending. Host signing checks used a rebuilt noarch APK and synthetic IPKs with disposable keys.
 
 ## Active release blockers
 
-- The router backup and historical IPK files have been removed from the current Git index; the local copies remain. The initial Git commit still contains the backup. Do not publish this history. History rewriting requires separate owner approval.
+The cleaned main and Dependabot branches passed the restricted-path check. Pull request #1 retained old references at the last check. Treat historical private material as exposed. Credential rotation and a full content scan remain unverified.
+- Verify background refresh, cancellation, stale jobs and cron activation with real rpcd in an isolated OpenWrt environment.
+
 - The source has no license or copyright statement. A provisional license recommendation is documented, but a rights holder must confirm before a license grant or public release.
-- No Vasle release-signing key or signed package artifacts exist. The bootstrap must fail closed until a trusted release key/signature workflow is provisioned; a checksum from the same HTTPS host is not publisher authentication.
-- APK package trust is not provisioned by Vasle; the APK installer path currently depends on a compatible key already present in the router keyring. A clean-router key bootstrap and test are required.
 - No supported OpenWrt VM/SDK or physical test router is available in this workspace. Installer/package, Ucode/rpcd/procd, Xray, firewall, DNS, and routing integration remain unverified.
-- The configured GitHub origin has not been fetched or checked for public visibility. No remote publication or release has been authorized.
 - The in-app Vasle/Xray software updaters, validated restore/repair, persistent operation progress, and tested rollback flows are not implemented. CLI commands report unavailable operations honestly.
 - `install.sh` restores backed-up settings on a detected package-manager failure or trapped signal, but cannot repair package-manager state after power loss or a crash that prevents the shell trap from running.
 - The installer warns about an existing `/etc/init.d/xray` service and does not stop it. Conflict handling and service ownership still need an OpenWrt target test.

@@ -1,12 +1,21 @@
 # Release process
 
-Vasle is a release candidate. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
+The first planned prerelease is v0.1.0. The package revision starts at 1. Before tagging, run `make check` to confirm that the README installer checksum and version match the checkout. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
+
+## Signing setup
+
+The owner keeps both private keys outside Git under `$XDG_CONFIG_HOME/vasle/release` (default `~/.config/vasle/release`). Back up this directory securely. Only public keys belong in `package/keys/`. Never paste a private key into chat, a command argument or a workflow file.
+
+1. For a **new publisher only**, run `sh tools/release-keys.sh generate` with OpenSSL and OpenWrt usign available. Vasle already has keys. Generation refuses to overwrite an existing directory. For rotation update the checked-in public keys, installer pins and README checksum together.
+2. In GitHub Settings → Environments, create `release`. Restrict deployments to protected release tags matching `v*` and configure a trusted reviewer. Protect tag creation and review the exact workflow and code before approving a deployment.
+3. From the project root, authenticate GitHub CLI with `gh auth login`, then run `sh tools/release-keys.sh upload` as the key owner. This compares the public keys, uploads `VASLE_USIGN_PRIVATE_KEY` and `VASLE_APK_PRIVATE_KEY` to the release environment over stdin, and sets the repository variable `VASLE_DRAFT_RELEASE_ENABLED=true`. It replaces existing secrets with those names. Check with `gh secret list --env release --repo alefvanoon/vasle`.
+4. Run `make check` and a development build before tagging. For an offline test with disposable keys, put SDK apk and usign on PATH and run `sh tests/sign-release.sh /path/to/vasle.apk`. This uses a real APK and synthetic IPK metadata.
 
 ## Installer metadata
 
-Add one whitespace-separated row to `package/release-targets.txt` per tested device profile. Record the exact OpenWrt release, target/subtarget, package architecture, minimum writable KiB and minimum available RAM in KiB. Only use measured limits. The list starts empty. Development builds still produce packages, while drafts require at least one profile per matrix entry.
+Each row of `package/release-targets.txt` identifies an exact OpenWrt version, package manager, minimum free writable KiB and minimum available RAM in KiB. There is one manifest per release and manager. The signing step rejects APKs without `noarch` and IPKs without `Architecture: all`. The router still needs compatible dependency feeds.
 
-The workflow generates a manifest and checksum for each matching row. Before publication, sign each opkg manifest with the approved usign key and attach its detached `.txt.sig` file. APK packages must be signed for the router's trusted keyring before generating checksums and manifests.
+The initial **48 MiB writable** budget allows about 31 MiB for the measured x86_64 Xray build, 245 KiB for Vasle and space for dependencies and settings. The **96 MiB available RAM** budget is an estimate allowing for the 12 MiB compressed Xray package, temporary indexes, installation and startup. These are conservative preflight policies, not measured hardware minimums. Check real peak use with representative feeds, DNS and routing rules before claiming support. Already installed dependencies may reduce the actual space needed.
 
 ## Development builds
 
@@ -22,6 +31,12 @@ The workflow pins the published SDK checksum for each build. The x86/64 SDKs gen
 
 ## Draft releases
 
-After the owner approves a clean repository and the release checklist, configure required reviewers for the GitHub `release` environment and set the repository variable `VASLE_DRAFT_RELEASE_ENABLED` to `true`. Dispatch the workflow on an existing tag named `v` followed by the contents of `VERSION`, and select **Create a GitHub draft release**. All matrix builds must succeed. The workflow verifies the downloaded checksums and creates a draft prerelease with the build assets.
+Pushing a tag matching `v*` triggers the workflow. The tag must match `v` followed by the contents of `VERSION`. Manual draft dispatch on that tag is also supported. All matrix builds must succeed. Build jobs never receive publisher credentials.
 
-Before making a release public, verify the target packages in isolated OpenWrt environments and sign the distribution with the approved publisher keys. Checksums cover artifact integrity. Router-side publisher authentication and the signed metadata required by `install.sh` remain separate release gates.
+A fresh runner uses tools from a checksum-pinned OpenWrt SDK. It replaces the temporary SDK signature on the APK, strictly verifies the publisher signature and regenerates manifests from the final package bytes. It signs every manifest and SHA256SUMS with usign and verifies the results. Only the signing step receives private keys. The release includes the installer, public keys, packages, manifests, checksums and signatures. Development artifacts are unsigned with respect to the publisher.
+
+The workflow creates a draft prerelease. Verify the signed assets and a clean installation before publishing manually. Use an explicit installer version for prereleases.
+
+## History checks
+
+Draft builds require a full checkout. Run `sh tools/check-history.sh` to check reachable commits for restricted paths. This reads Git metadata only. After that gate passes, the workflow runs Gitleaks across all fetched refs with redaction enabled. A clean working tree alone cannot clear these checks. Review the license and complete the release checklist separately.

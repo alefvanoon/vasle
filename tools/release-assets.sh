@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from the repository root. Read verified device profiles from the fourth argument.
+# Run from the repository root. Read release limits from the fourth argument.
 set -eu
 release=$1
 package=$2
@@ -16,28 +16,24 @@ cp "$package" "$output/$asset"
 cd "$output"
 sha256sum "$asset" > "$asset.sha256"
 digest=$(cut -d ' ' -f1 "$asset.sha256")
-while read -r series target arch storage memory extra || [ -n "$series" ]; do
-	case "$series" in ''|'#'*) continue ;; esac
-	[ "$series" = "$release" ] || continue
-	[ -z "$extra" ] || exit 1
-	printf '%s\n' "$target" | grep -Eq '^[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+$'
-	printf '%s\n' "$arch" | grep -Eq '^[A-Za-z0-9._+-]+$'
-	for limit in "$storage" "$memory"; do
-		printf '%s\n' "$limit" | grep -Eq '^[1-9][0-9]*$'
-	done
-	slug=$(printf '%s' "$target" | tr / _)
-	manifest="vasle-manifest-$manager-$release-$slug-$arch.txt"
-	[ ! -e "$manifest" ] || exit 1
-	cat > "$manifest" <<EOF
+limits=$(awk -v r="$release" -v m="$manager" '
+  $1 == r && $2 == m {
+    if (NF != 4 || $3 !~ /^[1-9][0-9]*$/ || $4 !~ /^[1-9][0-9]*$/) exit 1
+    print $3, $4
+    n++
+  }
+  END { if (n != 1) exit 1 }
+' "$profiles") || { echo "Missing, duplicate or invalid limits for $release $manager" >&2; exit 1; }
+storage=${limits% *}
+memory=${limits#* }
+manifest="vasle-manifest-$manager-$release.txt"
+cat > "$manifest" <<EOF
 version=$version
 openwrt_release=$release
-target=$target
 package_manager=$manager
-architecture=$arch
 package=$asset
 sha256=$digest
 min_free_kb=$storage
 min_mem_kb=$memory
 EOF
-	sha256sum "$manifest" > "$manifest.sha256"
-done < "$profiles"
+sha256sum "$manifest" > "$manifest.sha256"

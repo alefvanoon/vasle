@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -60,12 +61,10 @@ test('installer refuses unsupported host operating systems before downloads or w
   );
 });
 
-test('installer requires exact target metadata and a pinned SHA-256 before package installation', () => {
+test('installer requires exact release metadata and a pinned SHA-256 before package installation', () => {
   for (const field of [
     'openwrt_release',
-    'target',
     'package_manager',
-    'architecture',
     'package',
     'sha256',
     'min_free_kb',
@@ -78,9 +77,8 @@ test('installer requires exact target metadata and a pinned SHA-256 before packa
   }
   assert.match(installer, /sha256sum/);
   assert.match(installer, /M_RELEASE.*DIST_RELEASE/);
-  assert.match(installer, /M_TARGET.*DIST_TARGET/);
+  assert.doesNotMatch(installer, /M_TARGET|M_ARCH/);
   assert.match(installer, /M_MANAGER.*PKG_MANAGER/);
-  assert.match(installer, /M_ARCH.*PKG_ARCH/);
 });
 
 test('installer refreshes the selected package manager indexes before dependency installation', () => {
@@ -88,7 +86,9 @@ test('installer refreshes the selected package manager indexes before dependency
   assert.match(installer, /opkg update \|\| fail/);
   const indexRefresh = installer.indexOf('apk update || fail');
   const backup = installer.indexOf('BACKUP_DIR="/root/vasle-backups/install-');
-  const packageInstall = installer.indexOf('apk add "$PACKAGE_FILE"');
+  const packageInstall = installer.indexOf(
+    'apk add --keys-dir "$APK_KEYS" "$PACKAGE_FILE"'
+  );
   assert.ok(
     indexRefresh >= 0 && backup > indexRefresh && packageInstall > backup
   );
@@ -104,10 +104,13 @@ test('installer does not invent a repository owner and blocks unverifiable opkg 
   assert.match(installer, /release source is not configured/);
   assert.doesNotMatch(installer, /alefvanoon\/vasle/);
   assert.match(installer, /usign -V -m/);
-  assert.match(
-    installer,
-    /opkg releases require a pre-provisioned Vasle usign public key/
-  );
+  assert.match(installer, /apk verify --keys-dir/);
+  for (const key of ['vasle-usign.pub', 'vasle-apk.pub']) {
+    const bytes = readFileSync(path.join(root, 'package/keys', key));
+    assert.ok(
+      installer.includes(createHash('sha256').update(bytes).digest('hex'))
+    );
+  }
   assert.doesNotMatch(
     installer,
     /--allow-untrusted|--force-checksum|--no-check-certificate|--insecure/
@@ -172,4 +175,35 @@ test('OpenWrt package recipe reads the shared VERSION and excludes runtime backu
 test('installer shell syntax is valid', () => {
   const result = spawnSync('sh', ['-n', installerPath], {encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);
+});
+
+test('README pins the release installer and previews before installation', () => {
+  const version = readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
+  const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+  const section = readme
+    .split('### Install script')[1]
+    .split('### Development build')[0];
+  const commands = Array.from(
+    section.matchAll(/```sh\n([\s\S]*?)```/g),
+    (match) => match[1]
+  );
+  assert.equal(commands.length, 2);
+  const [preview, install] = commands;
+  const digest = createHash('sha256').update(installer).digest('hex');
+  assert.ok(preview.includes('export VASLE_REPOSITORY=alefvanoon/vasle'));
+  assert.ok(
+    preview.includes(
+      'https://raw.githubusercontent.com/alefvanoon/vasle/v' +
+        version +
+        '/install.sh'
+    )
+  );
+  assert.ok(preview.includes(digest + '  $installer" | sha256sum -c - &&'));
+  const command = 'sh "$installer" --version ' + version;
+  assert.ok(preview.trim().endsWith(command + ' --dry-run'));
+  assert.equal(install.trim(), command);
+  for (const script of commands) {
+    const check = spawnSync('sh', ['-n'], {input: script, encoding: 'utf8'});
+    assert.equal(check.status, 0, check.stderr);
+  }
 });

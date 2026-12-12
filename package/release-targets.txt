@@ -1,2 +1,5 @@
-# Add rows only after isolated installation and resource verification.
-# OpenWrt-release target/subtarget package-architecture min_free_kb min_mem_kb
+# OpenWrt-release manager min_free_kb min_mem_kb
+# Provisional preflight limits in KiB. See docs/releasing.md for assumptions.
+25.12.6 apk 49152 98304
+24.10.8 opkg 49152 98304
+23.05.6 opkg 49152 98304
