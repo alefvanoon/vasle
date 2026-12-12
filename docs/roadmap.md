@@ -15,7 +15,7 @@
 - [x] Assemble the RPC plugin from ordered source files and test exclusive service changes under contention and interruption.
 - [ ] Exercise the assembled plugin through real rpcd with LuCI dependencies installed. Verify storage, validation, subscriptions, provider transitions and recovery in the packaged environment.
 - [x] Extract shared provider, connection and subscription actions and reject failed operation results before success notifications.
-- [ ] Finish separating form-specific handlers from LuCI rendering and verify error handling for all workflows.
+- [x] Separate subscription import, bulk latency, sign-in, routing, package change and diagnostic workflows from rendering. Test failures for invalid feeds, latency calls, diagnostics and generic actions.
 
 ## 3. User experience
 

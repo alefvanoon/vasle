@@ -2,6 +2,10 @@
 
 Updated: 2026-12-13
 
+The offline OpenWrt 25.12.6 guest rejected a changed APK key, upgraded a signed fixture, rolled it back through the package handler and preserved the test setting. The handler test stubbed service-state inputs and bypassed rpcd transport. The fixture used disposable keys. Real authorization, publisher releases, IPK and interrupted transactions remain unverified.
+
+The guest also measured nonzero Xray proxy counters through an isolated loopback SOCKS hop. Host Firefox checked English and Persian mobile navigation with simulated LuCI services. Independent LAN and WAN clients, public HTTPS and installed LuCI still require integration tests.
+
 Offline OpenWrt 25.12.6 x86-64 passed the two-boot APK fixture with local restore, checksum and Xray rejection, and injected cron failure recovery. See docs/recovery.md for trust and interruption limits. Full SDK package and network acceptance remain open.
 
 Signing keys have been generated locally. Only public keys are included in source. The owner reports that GitHub signing secrets are configured. A signed GitHub draft, real IPK verification and clean OpenWrt installation tests are pending. Host signing checks used a rebuilt noarch APK and synthetic IPKs with disposable keys.

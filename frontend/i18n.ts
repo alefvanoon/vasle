@@ -1,6 +1,7 @@
 declare const _: ((label: string) => string) | undefined;
 
 const persian: Record<string, string> = {
+  '{0} of {1} latency tests failed': '{0} از {1} آزمایش تأخیر ناموفق بود',
   'Vasle package': 'بسته وصله',
   'Install staged update': 'نصب به‌روزرسانی آماده',
   'Roll back Vasle': 'بازگشت به نسخه پیشین وصله',

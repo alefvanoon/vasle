@@ -150,11 +150,22 @@ export function createView({
   const {
     handlers,
     waitForRefresh,
-    refreshOne,
-    newSubscriptionId,
-    validSubscriptionId,
+    saveFeed,
+    changePackage,
     assertRpcSuccess,
-  } = actions(api, ui, components(element, translate), notify, translate);
+    testServers,
+    signIn,
+    saveRouting,
+    updateFeeds,
+    diagnose,
+  } = actions(
+    api,
+    ui,
+    components(element, translate),
+    notify,
+    translate,
+    profile
+  );
 
   const methods: ViewMethods & ThisType<ViewState & ViewMethods> = {
     ...handlers,
@@ -570,80 +581,14 @@ export function createView({
         this.editSubscription
           ? 'Save changes and import feed'
           : 'Add subscription and import feed',
-        () => {
-          const n = name.value.trim();
-          const u = url.value.trim();
-          const raw = feed.value.trim();
-          const requestedId = id || newSubscriptionId();
-          if (!n) {
-            return notify(translate('Enter a subscription name'), 'error');
-          }
-          if (!id && !u && !raw) {
-            return notify(
-              translate('Enter a subscription URL or paste a feed'),
-              'error'
-            );
-          }
-          if (!validSubscriptionId(requestedId)) {
-            return notify(translate('Invalid subscription ID'), 'error');
-          }
-          const promise = api
-            .saveSubscription(requestedId, n, u, true)
-            .then((result) => {
-              assertRpcSuccess(result);
-              if (
-                !result ||
-                typeof result !== 'object' ||
-                result.result !== true
-              ) {
-                throw new Error(
-                  translate('The router could not save this subscription')
-                );
-              }
-              if (result && result.id && !validSubscriptionId(result.id)) {
-                throw new Error(
-                  translate('The router returned an invalid subscription ID')
-                );
-              }
-              const savedId = (result && result.id) || requestedId;
-              if (raw) {
-                const parsed = profile.parseSubscription(raw);
-                return api
-                  .replaceServers(savedId, parsed.servers)
-                  .then((updated) => {
-                    assertRpcSuccess(updated);
-                    return {
-                      count: parsed.servers.length,
-                      duplicates: parsed.duplicates,
-                      errors: parsed.errors.length,
-                    };
-                  });
-              }
-              return refreshOne(savedId);
-            })
-            .then((result) => {
-              if (!result) return self.refreshAll();
-              self.editSubscription = null;
-              self.subscriptionDraft = {name: '', url: '', feed: ''};
-              notify(
-                translate(
-                  'Imported {0} servers; skipped {1} duplicates and {2} invalid entries',
-                  result.count,
-                  result.duplicates,
-                  result.errors
-                ),
-                'info'
-              );
-              return self.refreshAll();
-            })
-            .catch((error) => {
-              notify(
-                error.message || translate('Subscription import failed'),
-                'error'
-              );
-            });
-          return promise;
-        },
+        () =>
+          saveFeed(
+            self,
+            id,
+            name.value.trim(),
+            url.value.trim(),
+            feed.value.trim()
+          ),
         'cbi-button-action'
       );
       const list = subs.map((sub) => {
@@ -723,31 +668,7 @@ export function createView({
                 ),
               ],
           button('Update all online subscriptions', () => {
-            api
-              .refreshAll()
-              .then(waitForRefresh)
-              .then((result) => {
-                assertRpcSuccess(result);
-                if (result.cancelled) return self.refreshAll();
-                const failures = (result.results || []).filter((item) => {
-                  return item.error;
-                }).length;
-                notify(
-                  translate(
-                    'Updated {0} subscriptions; {1} failed',
-                    (result.results || []).length - failures,
-                    failures
-                  ),
-                  failures ? 'error' : 'info'
-                );
-                return self.refreshAll();
-              })
-              .catch((e) => {
-                notify(
-                  e.message || translate('Subscription update failed'),
-                  'error'
-                );
-              });
+            return updateFeeds(self);
           })
         ),
       ]);
@@ -895,102 +816,12 @@ export function createView({
       sort.addEventListener('change', update);
       subscription.addEventListener('change', update);
       favorites.addEventListener('change', update);
-      const testAll = button('Ping visible servers', () => {
-        const queue = visible();
-        let active = 0;
-        let finished = 0;
-        if (!queue.length) {
-          return notify(translate('No servers to test'), 'info');
-        }
-        function next() {
-          if (!queue.length) {
-            if (!active) {
-              self
-                .refreshAll()
-                .then(() => {
-                  notify(
-                    translate('Tested ') + finished + translate(' servers'),
-                    'info'
-                  );
-                })
-                .catch(() =>
-                  notify(translate('Could not refresh server results'), 'error')
-                );
-            }
-            return;
-          }
-          const server = queue.shift();
-          if (!server) {
-            return;
-          }
-          active++;
-          api
-            .testLatency(server.id)
-            .catch(() => {})
-            .finally(() => {
-              active--;
-              finished++;
-              next();
-            });
-        }
-        for (let i = 0; i < Math.min(3, queue.length); i++) {
-          next();
-        }
-      });
-      const fastest = button('Connect lowest ping in view', () => {
-        const queue = visible();
-        const total = queue.length;
-        let active = 0;
-        const results: Array<
-          Pick<ServerSummary, 'id' | 'name'> & {latency: number}
-        > = [];
-        let done = 0;
-        if (!queue.length) {
-          return notify(translate('No servers to test'), 'info');
-        }
-        function next() {
-          if (!queue.length) {
-            if (!active && done === total) {
-              results.sort((a, b) => {
-                return a.latency - b.latency;
-              });
-              if (!results.length) {
-                return notify(
-                  translate('No server responded to ping'),
-                  'error'
-                );
-              }
-              self.connectServer(results[0]);
-            }
-            return;
-          }
-          const server = queue.shift();
-          if (!server) {
-            return;
-          }
-          active++;
-          done++;
-          api
-            .testLatency(server.id)
-            .then((r) => {
-              if (r && r.latency != null) {
-                results.push({
-                  id: server.id,
-                  name: server.name,
-                  latency: r.latency,
-                });
-              }
-            })
-            .catch(() => {})
-            .finally(() => {
-              active--;
-              next();
-            });
-        }
-        for (let i = 0; i < Math.min(3, queue.length); i++) {
-          next();
-        }
-      });
+      const testAll = button('Ping visible servers', () =>
+        testServers(self, visible(), false)
+      );
+      const fastest = button('Connect lowest ping in view', () =>
+        testServers(self, visible(), true)
+      );
       return node('main', {class: 'vpn-content'}, [
         card('Xray servers', [
           node('div', {class: 'vpn-filters'}, [
@@ -1203,26 +1034,9 @@ export function createView({
             button(
               'Sign in',
               () => {
-                api
-                  .firefoxSignIn(email.value, password.value)
-                  .then((result) => {
-                    assertRpcSuccess(result);
-                    self.signInId = result.id || result.signin_id || '';
-                    self.signInStatus = result;
-                    password.value = '';
-                    if (!self.signInId) {
-                      notify(
-                        result.message ||
-                          translate('Sign-in request submitted'),
-                        'info'
-                      );
-                    }
-                    return self.refreshAll();
-                  })
-                  .catch((e) => {
-                    password.value = '';
-                    notify(e.message || translate('Sign-in failed'), 'error');
-                  });
+                const secret = password.value;
+                password.value = '';
+                return signIn(self, email.value, secret);
               },
               'cbi-button-action'
             ),
@@ -1278,26 +1092,6 @@ export function createView({
     renderSettings() {
       const self = this;
       const s = this.status || {};
-      function changePackage(action: 'update' | 'rollback') {
-        const prompt =
-          action === 'update'
-            ? 'Install the staged Vasle update?'
-            : 'Install the staged older Vasle package?';
-        if (!confirm(translate(prompt))) return;
-        return api
-          .packageChange(action)
-          .then((result) => {
-            assertRpcSuccess(result);
-            notify(
-              translate(
-                'Request accepted. Reopen Settings to check the result.'
-              )
-            );
-          })
-          .catch((error) =>
-            notify(error.message || translate('Operation failed'), 'error')
-          );
-      }
       const provider = select(
         [
           ['direct', translate('Direct Internet')],
@@ -1813,25 +1607,7 @@ export function createView({
               rules: draft.routing.rules,
             },
           };
-          api
-            .saveXrayOptions(options)
-            .then((result) => {
-              assertRpcSuccess(result);
-              self.xrayOptionsDraft = null;
-              notify(
-                result.restarted
-                  ? translate('DNS and routing saved; Xray restarted')
-                  : translate('DNS and routing saved'),
-                'info'
-              );
-              return self.refreshAll();
-            })
-            .catch((error) => {
-              notify(
-                error.message || translate('Could not save Xray settings'),
-                'error'
-              );
-            });
+          return saveRouting(self, options);
         },
         'cbi-button-action'
       );
@@ -2045,25 +1821,7 @@ export function createView({
                 inboundTag: draft.inboundTag,
                 outboundTag: draft.outboundTag,
               };
-              api
-                .saveXrayRoutingRule(draft.index, rule)
-                .then((result) => {
-                  assertRpcSuccess(result);
-                  self.xrayRoutingRuleDraft = null;
-                  notify(
-                    result.restarted
-                      ? translate('Xray rule saved; Xray restarted')
-                      : translate('Xray rule saved'),
-                    'info'
-                  );
-                  return self.refreshAll();
-                })
-                .catch((error) => {
-                  notify(
-                    error.message || translate('Could not save Xray rule'),
-                    'error'
-                  );
-                });
+              return saveRouting(self, {index: draft.index, rule});
             },
             'cbi-button-action'
           ),
@@ -2087,37 +1845,12 @@ export function createView({
           button(
             'Run DNS and service checks',
             () => {
-              api
-                .diagnostics()
-                .then((result) => {
-                  assertRpcSuccess(result);
-                  self.diagnosticResult = result;
-                  self.draw();
-                })
-                .catch((e) => {
-                  notify(e.message, 'error');
-                });
+              return diagnose(self, 'checks');
             },
             'cbi-button-action'
           ),
           button('Test internet connection', () => {
-            api
-              .internetTest()
-              .then((result) => {
-                assertRpcSuccess(result);
-                notify(
-                  result.detail +
-                    ' (' +
-                    result.http_status +
-                    ', ' +
-                    result.seconds +
-                    ' s)',
-                  result.ok ? 'info' : 'error'
-                );
-              })
-              .catch((e) => {
-                notify(e.message, 'error');
-              });
+            return diagnose(self, 'internet');
           }),
           diag.dns
             ? text(
@@ -2156,16 +1889,7 @@ export function createView({
         ]),
         card('Redacted service logs', [
           button('Load logs', () => {
-            api
-              .logs()
-              .then((result) => {
-                assertRpcSuccess(result);
-                self.logResult = result;
-                self.draw();
-              })
-              .catch(() =>
-                notify(translate('Could not load service logs'), 'error')
-              );
+            return diagnose(self, 'logs');
           }),
           button('Hide displayed logs', () => {
             self.logResult = undefined;

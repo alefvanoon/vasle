@@ -16,6 +16,14 @@ function rpcStub(options: {method: string}) {
   return (...args: unknown[]) => {
     calls.push({method: options.method, args});
     switch (options.method) {
+      case 'diagnostics':
+      case 'internetTest':
+      case 'logs':
+        return Promise.resolve({error: 'Diagnostic operation unavailable'});
+      case 'testLatency':
+        return Promise.resolve(
+          args[0] === 'visible' ? {error: 'Busy'} : {latency: 10}
+        );
       case 'status':
         return Promise.resolve(statusUnavailable ? {} : {provider: 'direct'});
       case 'saveSubscription':
@@ -68,6 +76,7 @@ interface MockAttributes {
   click?: () => unknown;
 }
 interface TestView {
+  renderDiagnostics(): MockElement;
   perform(promise: Promise<unknown>, message?: string): Promise<void>;
   renderServers(): MockElement;
   renderManualServerCard(): MockElement;
@@ -143,7 +152,9 @@ const ui = {
 };
 const poll = {add() {}};
 const profile = {
-  parseSubscription() {
+  parseSubscription(raw: string) {
+    if (raw === 'invalid')
+      return {servers: [], duplicates: 0, errors: ['invalid']};
     return {servers: [{id: 'test-server'}], duplicates: 0, errors: []};
   },
 };
@@ -262,8 +273,8 @@ test('filtered ping only visits matching favorites in the selected subscription'
   );
   assert.ok(ping?.attrs.click);
   const start = calls.length;
-  ping.attrs.click();
-  await new Promise((resolve) => setImmediate(resolve));
+  await ping.attrs.click();
+  assert.equal(notice?.children[0], '1 of 1 latency tests failed');
   assert.deepEqual(
     calls
       .slice(start)
@@ -371,6 +382,53 @@ test('overview warns when firewall and routing health cannot be verified', () =>
         'Vasle cannot verify its firewall and routing state. Disconnect or restart was refused when cleanup could not be confirmed; check Logs & Diagnostics before changing providers.'
   );
   assert.ok(warning);
+});
+
+test('diagnostic actions surface failures without replacing displayed results', async () => {
+  const instance = newView();
+  let draws = 0;
+  instance.draw = () => {
+    draws++;
+  };
+  const panel = instance.renderDiagnostics();
+  for (const name of [
+    'Run DNS and service checks',
+    'Test internet connection',
+    'Load logs',
+  ]) {
+    const control = find(
+      panel,
+      (n) => n.tag === 'button' && n.children[0] === name
+    );
+    assert.ok(control?.attrs.click);
+    await control.attrs.click();
+    assert.equal(notice?.children[0], 'Diagnostic operation unavailable');
+  }
+  assert.equal(draws, 0);
+});
+
+test('invalid pasted feeds never change saved subscription data', async () => {
+  calls.length = 0;
+  const panel = newView().renderSubscriptions();
+  fill(
+    find(
+      panel,
+      (n) => n.tag === 'input' && n.placeholder === 'Subscription name'
+    ),
+    'Example'
+  );
+  fill(
+    find(panel, (n) => n.tag === 'textarea'),
+    'invalid'
+  );
+  const save = find(
+    panel,
+    (n) => n.children[0] === 'Add subscription and import feed'
+  );
+  assert.ok(save?.attrs.click);
+  await save.attrs.click();
+  assert.equal(notice?.children[0], 'No servers imported');
+  assert.equal(calls.length, 0);
 });
 
 test('new subscription sends and reuses a valid ID through refresh', async () => {
