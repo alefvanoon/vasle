@@ -27,6 +27,18 @@ function rpcStub(options: {method: string}) {
             : {error: 'Invalid subscription ID'}
         );
       case 'refreshProgress':
+        if (args[0] === '') return Promise.resolve({token: 'existing'});
+        if (args[0] === 'existing') {
+          const cancelled = calls.some(
+            (c) => c.method === 'cancelRefresh' && c.args[0] === 'existing'
+          );
+          return Promise.resolve({
+            running: !cancelled,
+            cancelled,
+            results: [],
+            total: 2,
+          });
+        }
         return Promise.resolve({running: false, results: [{count: 1}]});
       case 'replaceServers':
         return Promise.resolve(
@@ -41,6 +53,7 @@ function rpcStub(options: {method: string}) {
 }
 
 interface MockElement {
+  remove?(): void;
   tag: string;
   attrs: MockAttributes;
   children: Array<MockElement | string>;
@@ -54,6 +67,7 @@ interface MockAttributes {
   click?: () => unknown;
 }
 interface TestView {
+  render(values: unknown[]): MockElement;
   data: Pick<RouterData, 'subscriptions'>;
   editSubscription: Subscription | null;
   status: RouterStatus;
@@ -78,6 +92,7 @@ function element(
     children: children || [],
     value: attrs.value || '',
     placeholder: attrs.placeholder || '',
+    remove() {},
   };
 }
 
@@ -108,7 +123,13 @@ const view = {
   },
 };
 const rpc = {declare: rpcStub};
-const ui = {addNotification() {}};
+let notice: MockElement | undefined;
+let resumePoll: (() => void) | undefined;
+const ui = {
+  addNotification(_: unknown, content: MockElement) {
+    notice = content;
+  },
+};
 const poll = {add() {}};
 const profile = {
   parseSubscription() {
@@ -124,6 +145,12 @@ const View: new () => TestView = vm.runInNewContext(
     poll,
     profile,
     E: element,
+    document: {querySelector: () => true},
+    window: {
+      setTimeout(callback: () => void) {
+        resumePoll = callback;
+      },
+    },
     Promise,
     Date,
     Math,
@@ -143,6 +170,32 @@ function newView() {
   instance.refreshAll = () => Promise.resolve();
   return instance;
 }
+
+test('reload resumes the current job and cancels only its token', async () => {
+  const instance = newView();
+  instance.draw = () => {};
+  let reloads = 0;
+  instance.refreshAll = async () => {
+    reloads++;
+  };
+  instance.render([
+    {provider: 'direct', refresh: {completed: 0, total: 2}},
+    {},
+    {},
+    {},
+  ]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(notice);
+  const cancel = find(notice, (item) => item.tag === 'button');
+  assert.ok(cancel?.attrs.click);
+  await cancel.attrs.click();
+  assert.equal(calls.at(-1)?.method, 'cancelRefresh');
+  assert.equal(calls.at(-1)?.args[0], 'existing');
+  assert.ok(resumePoll);
+  resumePoll();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reloads, 1);
+});
 
 test('polling preserves editable panels and avoids reloading server data', async () => {
   const instance = newView();

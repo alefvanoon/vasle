@@ -86,6 +86,8 @@ OpenWrt 25.12 with APK is the first target. The build workflow also defines expe
 
 Subscription refresh is available in LuCI. Application and Xray Core updates remain pending. The CLI provides `vasle backup` and `vasle uninstall`. Uninstall preserves Vasle data by default. See [updates](docs/updates.md) and [recovery](docs/recovery.md).
 
+Reloading LuCI during an update restores the progress notice and Cancel button for users with write access. Cancellation keeps completed imports and discards any pending download when it finishes. The header shows the latest update counts for up to 15 minutes, until another refresh starts or the router reboots.
+
 ## Contributing
 
 Use the issue forms for sanitized bug reports and feature requests. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Code contributions are pending a licensing decision. Follow the [contribution guide](CONTRIBUTING.md) and [repository instructions](AGENTS.md). Use Node.js 22.13 or newer in the 22.x series and npm for the host checks.

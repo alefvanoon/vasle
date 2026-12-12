@@ -19,7 +19,7 @@
 - [x] Display current subscription refresh counts after reopening LuCI. Expose only aggregate counts in status.
 - [x] Distinguish active routing, fresh verification and failed probes on Overview.
 - [ ] Complete mobile and RTL layouts, localization, diagnostics and server filtering. Verify keyboard navigation and preserved form drafts during polling.
-- [ ] Restore cancellation controls for ongoing jobs and display final results after reload.
+- [x] Restore cancellation controls for ongoing jobs and display final counts after reload.
 
 ## 4. Advanced functionality
 

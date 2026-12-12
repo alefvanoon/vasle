@@ -1736,6 +1736,12 @@ function dashboardStatus() {
 	let job = currentJob();
 	if (job.running)
 		result.refresh = { completed: length(job.results), total: length(job.ids) };
+	else if (job.token && length(job.ids) && time() >= job.updated && time() - job.updated <= 900)
+		result.last_refresh = {
+			completed: length(job.results), total: length(job.ids),
+			failed: length(filter(job.results, item => !!item.error)),
+			cancelled: !!job.cancelled
+		};
 	return result;
 }
 
@@ -1769,15 +1775,21 @@ function refreshAll() {
 function refreshProgress(request) {
 	let job = currentJob();
 	if (job.error) return job;
+	// Only write-authorized callers can resume polling the active job.
+	if (request.args?.token === '')
+		return { token: job.running ? job.token : '', running: !!job.running, total: length(job.ids || []), results: job.results || [] };
 	if (!job.token || job.token != request.args?.token) return { error: 'Update expired or superseded' };
-	return { running: job.running, results: job.results, total: length(job.ids) };
+	return { running: job.running, cancelled: !!job.cancelled, results: job.results, total: length(job.ids) };
 }
 
 function cancelRefresh(request) {
 	let job = currentJob();
 	if (!job.token || job.token != request.args?.token || !job.running)
 		return { error: 'No matching update in progress' };
-	return unlink(JOB_FILE) ? { result: true } : { error: 'Cannot cancel update' };
+	job.running = false;
+	job.cancelled = true;
+	job.updated = time();
+	return saveJson(JOB_FILE, job) ? { result: true } : { error: 'Cannot cancel update' };
 }
 
 // Only rpcd writes the live database. The worker passes a private staging
@@ -1820,7 +1832,8 @@ function runRefresh(token) {
 			stage.url = sub.url;
 			break;
 		}
-		if (currentJob().token != token) return;
+		let latest = currentJob();
+		if (!latest.running || latest.token != token) return;
 		let path = PRIVATE_TMP_DIR + '/stage-' + token;
 		if (!saveJson(path, stage)) return;
 		let payload = shellquote(sprintf('%J', { token }));

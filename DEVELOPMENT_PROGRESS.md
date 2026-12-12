@@ -114,6 +114,10 @@ GNU Make expanded the post-install UCI lookup to an empty string, causing uncond
 
 `make check` passed 132 host tests, syntax, lint, type checks and asset verification. With the local Ucode build on PATH via UCODE and LD_LIBRARY_PATH, `sh tests/health-runtime.sh`, `sh tests/provider-runtime.sh` and `sh tests/refresh-runtime.sh` passed. The plugin compiled with the CI dynamic imports. `sh tools/openwrt-smoke.sh <image.gz> <packages-directory>` passed both boots with both Xray listeners directed to local fixtures. The subsequent verification flag and refresh summary were checked on the host. See the [implementation roadmap](docs/roadmap.md) for remaining phases.
 
+### Subscription refresh after reload
+
+LuCI resumes active updates via the write-authorized progress RPC. Read-only status retains aggregate results for 15 minutes. Cancelled jobs reject late commits. `sh tests/refresh-runtime.sh` with the cached host Ucode build passed, as did `npm run build`, `make syntax frontend`, `git diff --check` and `node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mts` (133/133). Two parallel `make check` runs each timed out in a different Xray runner shutdown test. Both passed serially. Real rpcd cancellation and browser reload remain unverified.
+
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.

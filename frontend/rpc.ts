@@ -17,6 +17,12 @@ export interface RouterStatus {
   strict_dns?: boolean;
   monitor?: boolean;
   refresh?: {completed: number; total: number};
+  last_refresh?: {
+    completed: number;
+    total: number;
+    cancelled: boolean;
+    failed: number;
+  };
   fallback?: string;
   guard?: string;
   health?: {
@@ -148,6 +154,8 @@ type RpcMethods = {
   refreshProgress: [
     [token: string],
     RpcResult & {
+      token?: string;
+      cancelled?: boolean;
       running: boolean;
       total: number;
       results: (RpcResult & {

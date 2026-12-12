@@ -161,9 +161,13 @@ exports.createView = createView;
 function providerLabel(status) {
     const job = status.refresh;
     const provider = status.provider || 'Status unavailable';
-    return job
-        ? `${provider} · Updating subscriptions ${job.completed}/${job.total}`
-        : provider;
+    if (job)
+        return `${provider} · Updating subscriptions ${job.completed}/${job.total}`;
+    const last = status.last_refresh;
+    if (!last)
+        return provider;
+    const label = last.cancelled ? 'Update cancelled' : 'Last update';
+    return `${provider} · ${label} · ${last.completed - last.failed}/${last.total} updated · ${last.failed} failed`;
 }
 function firefoxLabel(fx) {
     if (!fx.available)
@@ -222,6 +226,8 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
     }
     async function refreshOne(id) {
         const progress = await waitForRefresh(await api.refreshSubscription(id));
+        if (progress.cancelled)
+            return null;
         const result = progress.results[0];
         assertRpcSuccess(result);
         if (!result?.count)
@@ -280,6 +286,17 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
             this.root = node('div', { class: 'vasle' });
             this.draw();
             const self = this;
+            if (this.status.refresh) {
+                void api
+                    .refreshProgress('')
+                    .then(async (job) => {
+                    assertRpcSuccess(job);
+                    if (job.token)
+                        await waitForRefresh(job);
+                    await self.refreshAll();
+                })
+                    .catch(() => notify('Could not resume subscription progress', 'error'));
+            }
             poll.add(() => {
                 return self.refreshStatus();
             }, 8);
@@ -629,6 +646,8 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                     return refreshOne(savedId);
                 })
                     .then((result) => {
+                    if (!result)
+                        return self.refreshAll();
                     self.editSubscription = null;
                     self.subscriptionDraft = { name: '', url: '', feed: '' };
                     notify('Imported ' +
@@ -699,6 +718,8 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                         .then(waitForRefresh)
                         .then((result) => {
                         assertRpcSuccess(result);
+                        if (result.cancelled)
+                            return self.refreshAll();
                         const failures = (result.results || []).filter((item) => {
                             return item.error;
                         }).length;
@@ -717,7 +738,10 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
         },
         updateSubscription(sub) {
             const self = this;
-            void this.perform(refreshOne(sub.id).then((result) => {
+            void refreshOne(sub.id)
+                .then((result) => {
+                if (!result)
+                    return self.refreshAll();
                 notify('Updated ' +
                     sub.name +
                     ': ' +
@@ -726,7 +750,8 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                     result.duplicates +
                     ' duplicates skipped', 'info');
                 return self.refreshAll();
-            }), 'Subscription updated');
+            })
+                .catch((error) => notify(error.message || 'Subscription update failed', 'error'));
         },
         renderServers() {
             const self = this;

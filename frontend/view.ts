@@ -16,9 +16,12 @@ import type {
 function providerLabel(status: RouterStatus) {
   const job = status.refresh;
   const provider = status.provider || 'Status unavailable';
-  return job
-    ? `${provider} · Updating subscriptions ${job.completed}/${job.total}`
-    : provider;
+  if (job)
+    return `${provider} · Updating subscriptions ${job.completed}/${job.total}`;
+  const last = status.last_refresh;
+  if (!last) return provider;
+  const label = last.cancelled ? 'Update cancelled' : 'Last update';
+  return `${provider} · ${label} · ${last.completed - last.failed}/${last.total} updated · ${last.failed} failed`;
 }
 
 type LoadValues = [RouterStatus, RouterData, FirefoxStatus, FirefoxLocations];
@@ -180,6 +183,7 @@ export function createView({
 
   async function refreshOne(id: string) {
     const progress = await waitForRefresh(await api.refreshSubscription(id));
+    if (progress.cancelled) return null;
     const result = progress.results[0];
     assertRpcSuccess(result);
     if (!result?.count) throw new Error('No servers imported');
@@ -242,6 +246,18 @@ export function createView({
       this.root = node('div', {class: 'vasle'});
       this.draw();
       const self = this;
+      if (this.status.refresh) {
+        void api
+          .refreshProgress('')
+          .then(async (job) => {
+            assertRpcSuccess(job);
+            if (job.token) await waitForRefresh(job);
+            await self.refreshAll();
+          })
+          .catch(() =>
+            notify('Could not resume subscription progress', 'error')
+          );
+      }
       poll.add(() => {
         return self.refreshStatus();
       }, 8);
@@ -699,6 +715,7 @@ export function createView({
               return refreshOne(savedId);
             })
             .then((result) => {
+              if (!result) return self.refreshAll();
               self.editSubscription = null;
               self.subscriptionDraft = {name: '', url: '', feed: ''};
               notify(
@@ -792,6 +809,7 @@ export function createView({
               .then(waitForRefresh)
               .then((result) => {
                 assertRpcSuccess(result);
+                if (result.cancelled) return self.refreshAll();
                 const failures = (result.results || []).filter((item) => {
                   return item.error;
                 }).length;
@@ -815,8 +833,9 @@ export function createView({
 
     updateSubscription(sub) {
       const self = this;
-      void this.perform(
-        refreshOne(sub.id).then((result) => {
+      void refreshOne(sub.id)
+        .then((result) => {
+          if (!result) return self.refreshAll();
           notify(
             'Updated ' +
               sub.name +
@@ -828,9 +847,10 @@ export function createView({
             'info'
           );
           return self.refreshAll();
-        }),
-        'Subscription updated'
-      );
+        })
+        .catch((error) =>
+          notify(error.message || 'Subscription update failed', 'error')
+        );
     },
 
     renderServers() {
