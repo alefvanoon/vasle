@@ -6,7 +6,8 @@
 - [x] Check tunnel health after monitored restarts and rollback.
 - [ ] Install, upgrade and remove signed Vasle APK and IPK builds in disposable guests. Check settings, service links and cleanup after interrupted upgrades.
 - [ ] Exercise IPv4 and IPv6 LAN clients against an isolated WAN endpoint. Verify TCP, UDP, DNS, management access, kill switch, firewall reload, reboot and WAN recovery.
-- [ ] Resolve historical privacy, publisher trust and license decisions before publication. Keep VERSION authoritative.
+- [x] Record the approved GPL-3.0-or-later grant and align package metadata.
+- [ ] Resolve historical privacy and publisher trust before publication. Keep VERSION authoritative.
 
 ## 2. Architecture
 

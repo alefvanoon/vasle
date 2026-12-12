@@ -90,7 +90,7 @@ Reloading LuCI during an update restores the progress notice and Cancel button f
 
 ## Contributing
 
-Use the issue forms for sanitized bug reports and feature requests. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Code contributions are pending a licensing decision. Follow the [contribution guide](CONTRIBUTING.md) and [repository instructions](AGENTS.md). Use Node.js 22.13 or newer in the 22.x series and npm for the host checks.
+Use the issue forms for sanitized bug reports and feature requests. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Follow the [contribution guide](CONTRIBUTING.md) and [repository instructions](AGENTS.md). Use Node.js 22.13 or newer in the 22.x series and npm for the host checks.
 
 ```sh
 npm ci --ignore-scripts
@@ -101,4 +101,4 @@ See the [development guide](docs/development.md) for test coverage and the [chan
 
 ## License
 
-`UNLICENSED`. The rights holder and license grant are pending confirmation. See the [licensing decision](docs/licensing.md).
+Copyright © 2026 Vasle contributors. Vasle is licensed under the [GNU General Public License, version 3 or later](LICENSE) (GPL-3.0-or-later). See [licensing and dependencies](docs/licensing.md).

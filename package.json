@@ -7,6 +7,7 @@
     "typescript-eslint": "8.75.0"
   },
   "private": true,
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "build:rpc": "node --experimental-strip-types tools/build-rpc.mts",
     "build": "npm run build:rpc && tsc && node --experimental-strip-types tools/build-luci.mts",

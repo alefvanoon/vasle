@@ -1,6 +1,6 @@
 # Vasle development progress
 
-Updated: 2026-12-12
+Updated: 2026-12-13
 
 Offline OpenWrt 25.12.6 x86-64 passed the two-boot APK fixture with local restore, checksum and Xray rejection, and injected cron failure recovery. See docs/recovery.md for trust and interruption limits. Full SDK package and network acceptance remain open.
 
@@ -21,7 +21,7 @@ The root installer and standard OpenWrt package recipe are present but no releas
 ## Privacy and release blockers
 
 - Legacy router config/data was moved from tracked source paths to ignored `local-private/legacy-router-state/`; migration uses runtime paths and tests use sanitized fixtures. Historical IPKs remain locally under ignored `dist/` and are removed from the current index.
-- The current source tree has no license or copyright grant. A GPL-3.0-or-later proposal is documented but no license text has been added pending rights-holder confirmation.
+- The owner confirmed authority and selected GPL-3.0-or-later. LICENSE and package metadata are in place.
 - The package recipe built locally with the official OpenWrt 25.12.6 Filogic SDK after normalizing the prerelease version for APK. The package was not installed or executed on OpenWrt. The README install command is intentionally a placeholder and fails closed until a publisher configures the source and compatible release assets.
 - The initial independent release review found that APK trust currently depends on a preconfigured trusted keyring; the installer does not bootstrap or pin a Vasle signing key. A clean-router authenticated APK flow is still blocked.
 
@@ -141,7 +141,7 @@ One parallel run timed out during Xray cleanup (134/135). `node --experimental-s
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.
-2. Obtain rights-holder/license confirmation and a confirmed public repository owner/source before adding license/release metadata.
+2. Confirm the public repository owner and release source before publication.
 3. Configure and test publisher authentication for both opkg and apk; the APK signing key must be provisioned through a trusted channel.
 4. Build `luci-app-vasle` with a supported OpenWrt SDK; validate Ucode/rpcd/procd and package pre/post-install behavior on an isolated target.
 5. Verify generated configs and actual Xray routing, firewall4/nftables, TCP/UDP, DNS, IPv4/IPv6, disable/recovery, boot, and firewall/network reload behavior in isolated OpenWrt, then physical hardware.

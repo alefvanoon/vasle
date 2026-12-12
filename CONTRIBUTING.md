@@ -1,6 +1,6 @@
 # Contributing
 
-Vasle is under active development and does not yet have a stable release or approved open-source license. Use the issue forms for sanitized bug reports and proposals. Prepare code changes locally while the project confirms licensing and contribution terms. See [SECURITY.md](SECURITY.md) for private reporting.
+Vasle is under active development and does not yet have a stable release. Use the issue forms for sanitized bug reports and proposals. Contribute only code you can license under [GPL-3.0-or-later](LICENSE). Preserve third-party notices. See [SECURITY.md](SECURITY.md) for private reporting.
 
 ## Before making a change
 

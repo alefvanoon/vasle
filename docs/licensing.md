@@ -1,14 +1,9 @@
-# Proposed license decision
+# Vasle licensing
 
-This checkout has no `LICENSE` file, and no copyright holder or third-party code provenance has been recorded. It is therefore **not yet licensed for public redistribution**.
+Copyright © 2026 Vasle contributors.
 
-The recommended candidate for a native LuCI/OpenWrt management application is **GNU General Public License v3.0 or later (GPL-3.0-or-later)**, provided that the rights holder confirms ownership of the project code and a dependency/license review finds no incompatible copied code. Vasle should not bundle Xray itself unless its separate distribution and license obligations are reviewed; installing or depending on an independently packaged Xray does not transfer ownership of that code.
+Vasle is free software. You can redistribute it and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License or, at your option, any later version.
 
-Before adding the standard license text, the rights holder must:
+Vasle is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY, including the implied warranties of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU General Public License](../LICENSE) for details.
 
-1. Confirm who owns or may license each source file.
-2. Review imported or copied code and its notices.
-3. Approve GPL-3.0-or-later or choose another compatible license.
-4. Add the license text and an accurate copyright notice without guessing names or dates.
-
-Until that is done, do not claim that Vasle is open source or redistribute its source or packages as an openly licensed product.
+The project owner confirmed licensing authority and selected `GPL-3.0-or-later` on 2026-12-13. Independently packaged dependencies such as Xray retain their own licenses. Preserve upstream notices and review third-party provenance before distribution. Keep the corresponding source and build instructions available for each distributed version.

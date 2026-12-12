@@ -13,7 +13,7 @@ Signing keys have been generated locally. Only public keys are included in sourc
 The cleaned main and Dependabot branches passed the restricted-path check. Pull request #1 retained old references at the last check. Treat historical private material as exposed. Credential rotation and a full content scan remain unverified.
 - Verify background refresh, cancellation, stale jobs and cron activation with real rpcd in an isolated OpenWrt environment.
 
-- The source has no license or copyright statement. A provisional license recommendation is documented, but a rights holder must confirm before a license grant or public release.
+- The owner confirmed licensing authority and selected GPL-3.0-or-later. Review third-party provenance before publication.
 - Offline OpenWrt 25.12.6 x86-64 coverage is limited to disposable fixtures. Full signed SDK builds with dependencies, real rpcd integration, LAN forwarding, WAN recovery and hardware behavior still need verification.
 - The in-app Vasle/Xray software updaters, validated restore/repair, persistent operation progress, and tested rollback flows are not implemented. CLI commands report unavailable operations honestly.
 - `install.sh` restores backed-up settings on a detected package-manager failure or trapped signal, but cannot repair package-manager state after power loss or a crash that prevents the shell trap from running.
