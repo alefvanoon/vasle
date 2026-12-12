@@ -172,6 +172,34 @@ test('OpenWrt package recipe reads the shared VERSION and excludes runtime backu
   assert.match(packageRecipe, /Package\/luci-app-vasle\/postrm/);
 });
 
+test('staged app changes enforce direction and require managed Xray', () => {
+  const start = installer.indexOf('current=$(cat /usr/share/vasle/VERSION)');
+  const end = installer.indexOf('\nfi', start);
+  assert.ok(start > 0 && end > start);
+  const guard = installer
+    .slice(start, end)
+    .replace('$(cat /usr/share/vasle/VERSION)', '1.9.9');
+  for (const [action, version, managed, ok] of [
+    ['update', '1.10.0', '1', true],
+    ['rollback', '1.9.8', '1', true],
+    ['update', '1.9.8', '1', false],
+    ['rollback', '1.10.0', '1', false],
+    ['update', '1.9.9', '1', false],
+    ['update', '1.10.0-rc.1', '1', false],
+    ['update', '2.0.0', '0', false],
+  ] as const) {
+    const r = spawnSync('sh', ['-ec', 'fail() { exit 1; }\n' + guard], {
+      env: {
+        ...process.env,
+        STAGED: action,
+        M_VERSION: version,
+        XRAY_INSTALLED: managed,
+      },
+    });
+    assert.equal(r.status, ok ? 0 : 1, action + ' ' + version);
+  }
+});
+
 test('installer shell syntax is valid', () => {
   const result = spawnSync('sh', ['-n', installerPath], {encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);

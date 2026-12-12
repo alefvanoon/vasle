@@ -35,8 +35,48 @@ case "$1" in
 			if vasle restore "$bad"; then exit 1; fi
 			[ ! -e /etc/vasle/xray.json ]
 			[ "$(uci get vasle.main.refresh_hours)" = 17 ]
-			local_apk add /tmp/fixture2.apk
+			umask 077
+			stage_fixture() {
+				dir=/root/vasle-releases/$1
+				mkdir -p "$dir"
+				ver=$(cat "/tmp/version$2")
+				pkg="luci-app-vasle_${ver}-openwrt-25.12.6_all.apk"
+				cp "/tmp/fixture$2.apk" "$dir/$pkg"
+				cp /tmp/keys/fixture.pem "$dir/vasle-apk.pem"
+				printf '%s\n' "version=$ver" openwrt_release=25.12.6 package_manager=apk "package=$pkg" \
+					"sha256=$(sha256sum "$dir/$pkg" | cut -d ' ' -f1)" min_free_kb=1 min_mem_kb=1 >"$dir/vasle-manifest-apk-25.12.6.txt"
+				chmod 600 "$dir"/*
+			}
+			stage_fixture update 2
+			echo invalid >> "$dir/vasle-apk.pem"
+			if vasle update; then exit 1; fi
+			local_apk list --installed luci-app-vasle | grep -q -- '-r1 '
+			stage_fixture update 2
+			vasle update
 			local_apk list --installed luci-app-vasle | grep -q -- '-r2 '
+			stage_fixture rollback 1
+			# Exercise the packaged RPC handler with only the service-state
+			# dependencies stubbed. The CLI repeats all guards on the guest.
+			plugin=/usr/share/rpcd/ucode/luci.vasle.uc
+			{
+				echo "import { open, readfile, lstat, mkdir, unlink } from 'fs';"
+				echo "const PRIVATE_TMP_DIR = '/tmp/vasle-tmp'; let tempCounter = 0;"
+				echo "function settings() { return {provider:'direct',enabled:false}; }"
+				echo "function managedXrayRunning() { return false; }"
+				echo "function transparentState() { return {state:'inactive'}; }"
+				sed -n '/^function shellquote(/,/^}/p; /^function privateTempDirectoryReady(/,/^function saveJson(/ { /^function saveJson(/!p; }; /^function packageChange(/,/^}/p' "$plugin"
+				echo "assert(packageChange({args:{action:'unrecognized'}}).error);"
+				echo "assert(packageChange({args:{action:'rollback'}}).result);"
+			} | ucode -
+			count=0
+			while [ "$(cat /tmp/vasle-tmp/package-state)" = running ]; do
+				count=$((count+1))
+				[ "$count" -lt 60 ] || exit 1
+				sleep 1
+			done
+			[ "$(cat /tmp/vasle-tmp/package-state)" = complete ]
+			local_apk list --installed luci-app-vasle | grep -q -- '-r1 '
+			umask 022
 			[ "$(uci get vasle.main.refresh_hours)" = 17 ]
 			/etc/init.d/vasle-xray enable
 			local_apk del luci-app-vasle >/tmp/removal.log 2>&1 || { cat /tmp/removal.log; exit 1; }

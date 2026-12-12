@@ -1613,6 +1613,7 @@ function status() {
 	let startedAt = cfg.started_at;
 	let health = cfg.monitor ? readJson('/var/run/vasle/health.json', {}) : {};
 	let ipCache = readJson('/tmp/vasle-public-ip.json', {});
+	let packageState = privateTempDirectoryReady() ? trim(readfile(PRIVATE_TMP_DIR + '/package-state') || '') : '';
 	let publicIP = null;
 	if (cfg.public_ip) {
 		if (ipCache.expires > time())
@@ -1626,6 +1627,7 @@ function status() {
 	if (publicIP && !match(publicIP, /^[0-9a-fA-F:.]{3,45}$/)) publicIP = null;
 	return {
 		provider: cfg.provider,
+		package_state: packageState in [ 'running', 'complete', 'failed' ] ? packageState : null,
 		strict_dns: cfg.strict_dns,
 		kill_switch: cfg.kill_switch,
 		monitor: cfg.monitor,
@@ -2399,6 +2401,32 @@ function firefoxSelectLocation(request) {
 	return armanRequest('POST', '/api/location', { country });
 }
 
+function packageChange(request) {
+	let action = request.args?.action;
+	if (!(action in [ 'update', 'rollback' ]))
+		return { error: 'Invalid package action' };
+	let cfg = settings();
+	if (cfg.provider != 'direct' || cfg.enabled || managedXrayRunning() || transparentState().state != 'inactive')
+		return { error: 'Disconnect Vasle before changing packages' };
+	if (!privateTempDirectoryReady())
+		return { error: 'Cannot prepare private package status' };
+	let dir = lstat('/root/vasle-releases/' + action);
+	if (!dir || dir.type != 'directory' || dir.uid != 0 || dir.mode != 448)
+		return { error: 'Stage a signed release in a private directory first' };
+	let state = PRIVATE_TMP_DIR + '/package-state';
+	let info = lstat(state);
+	if (info && trim(readfile(state) || '') == 'running' && time() - info.mtime < 600)
+		return { error: 'A package change is already running' };
+	if (!atomicWrite(state, 'running'))
+		return { error: 'Cannot record package change' };
+	// The package hook reloads rpcd. Run the fixed CLI operation independently.
+	if (system(`(trap '' HUP; umask 077; if /usr/bin/vasle ${shellquote(action)}; then result=complete; else result=failed; fi; echo "$result" >${shellquote(state)}) </dev/null >/dev/null 2>&1 &`) != 0) {
+		unlink(state);
+		return { error: 'Could not start package change' };
+	}
+	return { result: true };
+}
+
 // Acquire once at the RPC boundary. Recovery and provider switches call
 // internal functions directly and retain the same lock throughout rollback.
 function exclusiveOperation(action) {
@@ -2445,6 +2473,7 @@ const methods = {
 	setRouterProxy: { args: { enabled: true }, call: setRouterProxy },
 	setPublicIp: { args: { enabled: true }, call: setPublicIp },
 	setTunnelStats: { args: { enabled: false }, call: setTunnelStats },
+	packageChange: { args: { action: '' }, call: packageChange },
 	setAutoUpdate: { args: { enabled: true, hours: 0 }, call: setAutoUpdate },
 	testLatency: { args: { id: '' }, call: testLatency },
 	diagnostics: { call: diagnostics },

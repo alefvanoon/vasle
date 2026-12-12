@@ -4,6 +4,7 @@ import type {ServerProfile} from './profile';
 export type Provider = 'direct' | 'xray' | 'firefox';
 /** Status returned by the Vasle router RPC, including optional service details. */
 export interface RouterStatus {
+  package_state?: 'running' | 'complete' | 'failed' | null;
   provider?: Provider;
   selected?: Partial<ServerSummary> | null;
   xray?: {running?: boolean};
@@ -201,6 +202,7 @@ type RpcMethods = {
   setRouterProxy: [[enabled: boolean], RpcResult];
   setPublicIp: [[enabled: boolean], RpcResult];
   setTunnelStats: [[enabled: boolean], RpcResult];
+  packageChange: [[action: 'update' | 'rollback'], RpcResult];
   setAutoUpdate: [[enabled: boolean, hours: number], RpcResult];
   internetTest: [
     [],
@@ -285,6 +287,7 @@ export function createApi(rpc: LuCIRpc) {
     setRouterProxy: call('setRouterProxy', 'enabled'),
     setPublicIp: call('setPublicIp', 'enabled'),
     setTunnelStats: call('setTunnelStats', 'enabled'),
+    packageChange: call('packageChange', 'action'),
     setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),
     internetTest: call('internetTest'),
     testLatency: call('testLatency', 'id'),

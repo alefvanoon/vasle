@@ -22,6 +22,7 @@ const methods = {
 	setRouterProxy: { args: { enabled: true }, call: setRouterProxy },
 	setPublicIp: { args: { enabled: true }, call: setPublicIp },
 	setTunnelStats: { args: { enabled: false }, call: setTunnelStats },
+	packageChange: { args: { action: '' }, call: packageChange },
 	setAutoUpdate: { args: { enabled: true, hours: 0 }, call: setAutoUpdate },
 	testLatency: { args: { id: '' }, call: testLatency },
 	diagnostics: { call: diagnostics },

@@ -1,6 +1,19 @@
 declare const _: ((label: string) => string) | undefined;
 
 const persian: Record<string, string> = {
+  'Vasle package': 'بسته وصله',
+  'Install staged update': 'نصب به‌روزرسانی آماده',
+  'Roll back Vasle': 'بازگشت به نسخه پیشین وصله',
+  'Package change running': 'در حال تغییر بسته',
+  'Package change completed': 'تغییر بسته کامل شد',
+  'Package change failed. Check the installed version.':
+    'تغییر بسته ناموفق بود. نسخه نصب‌شده را بررسی کنید.',
+  'Install the staged Vasle update?': 'به‌روزرسانی آماده وصله نصب شود؟',
+  'Install the staged older Vasle package?': 'بسته قدیمی‌تر وصله نصب شود؟',
+  'Request accepted. Reopen Settings to check the result.':
+    'درخواست پذیرفته شد. برای مشاهده نتیجه تنظیمات را دوباره باز کنید.',
+  'Disconnect first. An administrator must stage a signed release. LuCI may reload.':
+    'ابتدا اتصال را قطع کنید. مدیر باید نسخه امضاشده را آماده کند. ممکن است LuCI دوباره بارگیری شود.',
   Overview: 'نمای کلی',
   Subscriptions: 'اشتراک‌ها',
   'Xray Servers': 'سرورهای Xray',

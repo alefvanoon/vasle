@@ -1278,6 +1278,26 @@ export function createView({
     renderSettings() {
       const self = this;
       const s = this.status || {};
+      function changePackage(action: 'update' | 'rollback') {
+        const prompt =
+          action === 'update'
+            ? 'Install the staged Vasle update?'
+            : 'Install the staged older Vasle package?';
+        if (!confirm(translate(prompt))) return;
+        return api
+          .packageChange(action)
+          .then((result) => {
+            assertRpcSuccess(result);
+            notify(
+              translate(
+                'Request accepted. Reopen Settings to check the result.'
+              )
+            );
+          })
+          .catch((error) =>
+            notify(error.message || translate('Operation failed'), 'error')
+          );
+      }
       const provider = select(
         [
           ['direct', translate('Direct Internet')],
@@ -1347,6 +1367,29 @@ export function createView({
         String(s.refresh_hours || 6)
       );
       return node('main', {class: 'vpn-content'}, [
+        card('Vasle package', [
+          text(
+            'p',
+            translate(
+              'Disconnect first. An administrator must stage a signed release. LuCI may reload.'
+            ),
+            'vpn-muted'
+          ),
+          text(
+            'p',
+            s.package_state === 'running'
+              ? translate('Package change running')
+              : s.package_state === 'complete'
+                ? translate('Package change completed')
+                : s.package_state === 'failed'
+                  ? translate(
+                      'Package change failed. Check the installed version.'
+                    )
+                  : ''
+          ),
+          button('Install staged update', () => changePackage('update')),
+          button('Roll back Vasle', () => changePackage('rollback')),
+        ]),
         card('Provider and startup', [
           field('Active provider', provider),
           button(

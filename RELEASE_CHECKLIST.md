@@ -15,7 +15,7 @@ The cleaned main and Dependabot branches passed the restricted-path check. Pull 
 
 - The owner confirmed licensing authority and selected GPL-3.0-or-later. Review third-party provenance before publication.
 - Offline OpenWrt 25.12.6 x86-64 coverage is limited to disposable fixtures. Full signed SDK builds with dependencies, real rpcd integration, LAN forwarding, WAN recovery and hardware behavior still need verification.
-- The in-app Vasle/Xray software updaters, validated restore/repair, persistent operation progress, and tested rollback flows are not implemented. CLI commands report unavailable operations honestly.
+- Staged Vasle package changes and validated local restore have offline APK fixture coverage. Real release packages, Xray updates, repair and progress across reboot remain open.
 - `install.sh` restores backed-up settings on a detected package-manager failure or trapped signal, but cannot repair package-manager state after power loss or a crash that prevents the shell trap from running.
 - The installer warns about an existing `/etc/init.d/xray` service and does not stop it. Conflict handling and service ownership still need an OpenWrt target test.
 - Functionality verification is limited to host mocks and static checks. Pinned Ucode compilation and a redacted source-tree secret scan passed locally, but the GitHub workflow has not run. ShellCheck, full SDK dependency build, package-manager lifecycle, live Ucode/rpcd APIs, procd, Xray, firewall4/nftables, DNS, IPv4/IPv6, and router-recovery behavior remain unverified.
@@ -129,7 +129,7 @@ Latest final host verification: `make check` exited 0 with 107/107 tests passing
 - An independent RPC/network reviewer prompted stronger cleanup verification before Xray shutdown, unknown-state refusal in server replacement/deletion, and a stop wrapper that does not ask procd to kill Xray after cleanup failure. These changes have host tests only.
 - Restore reads raw headers and stages fixed filenames. See docs/recovery.md for the local trust boundary.
 - Final independent RPC/network review confirmed the procd stop guard and retry cleanup changes by inspecting the integrated code; the PID identity check received a regression test. Final independent security review verified that fix and found no new actionable high-priority source defect; target procd/kernel behavior and its inherent check-to-signal race remain outside host-test proof.
-- Independent updater review confirmed app/Xray update and rollback operations fail closed; no update RPC exists, and a safe package-manager update path still depends on trusted publisher metadata, target/ownership evidence, durable jobs, and rollback tests.
+- Package changes require the separate vasle-package ACL and administrator staging. Verify this boundary with real rpcd, publisher keys, signed target packages and interrupted operations before deployment.
 - Offline OpenWrt fixture tests cover restore and rollback. Repair remains disabled.
 - Independent release automation review added `docs/releasing.md` and confirmed that a publishing workflow would currently imply unverified targets, license rights, package builds, or publisher trust. CI remains non-publishing.
 

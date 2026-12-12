@@ -23,11 +23,18 @@ cd "$work"
 mkdir keys
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out fixture.key 2>/dev/null
 openssl pkey -in fixture.key -pubout -out keys/fixture.pem
+fixture_pin=$(sha256sum keys/fixture.pem | cut -d ' ' -f1)
+sed -i "s/af86fd8c0360b36f2c483bb32aece4592047aba6522169b8f4c52a8f9ed4ac3a/$fixture_pin/" payload/usr/share/vasle/install.sh
 for revision in 1 2; do
+	if [ "$revision" = 2 ]; then
+		version=$(echo "$version" | awk -F. '{ print $1 "." $2 "." ($3+1) }')
+		echo "$version" >payload/usr/share/vasle/VERSION
+	fi
 	"$apk" mkpkg -I name:luci-app-vasle -I "version:$version-r$revision" -I arch:noarch \
 		-F payload --sign-key fixture.key -o "fixture$revision.apk" \
 		-s pre-install:preinst -s post-install:postinst \
 		-s pre-upgrade:preinst -s post-upgrade:postinst \
 		-s pre-deinstall:apk-prerm -s post-deinstall:postrm
+	echo "$version" >"version$revision"
 done
-tar -rf source.tar keys/fixture.pem fixture1.apk fixture2.apk
+tar -rf source.tar keys/fixture.pem fixture1.apk fixture2.apk version1 version2

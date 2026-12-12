@@ -12,6 +12,7 @@ VASLE_USIGN_PUBLIC_KEY=${VASLE_USIGN_PUBLIC_KEY:-}
 YES=0
 DRY_RUN=0
 REPAIR=0
+STAGED=
 TMP_DIR=
 BACKUP_DIR=
 INSTALL_TRANSACTION=0
@@ -76,6 +77,9 @@ trap 'on_signal TERM' TERM
 
 while [ "$#" -gt 0 ]; do
 	case "$1" in
+		--staged)
+			case "${2:-}" in update|rollback) STAGED=$2 ;; *) fail "expected update or rollback" ;; esac
+			shift 2 ;;
 		--version)
 			[ "$#" -ge 2 ] || fail "--version requires a value"
 			VERSION=$2
@@ -93,7 +97,24 @@ valid_version "$VERSION" || fail "invalid version '$VERSION'"
 [ "$(id -u)" = 0 ] || fail "run this installer as root"
 [ -r /etc/openwrt_release ] || fail "this system does not identify itself as OpenWrt (/etc/openwrt_release missing)"
 
-if [ -z "$VASLE_RELEASE_BASE_URL" ]; then
+if [ -n "$STAGED" ]; then
+	[ "$(uci -q get vasle.main.provider)" = direct ] && [ "$(uci -q get vasle.main.enabled)" = 0 ] || fail "disconnect Vasle first"
+	[ "$(/usr/libexec/vasle/network status)" = inactive ] && [ "$(/usr/libexec/vasle/network guard)" = inactive ] || fail "network is not inactive"
+	if /etc/init.d/vasle-xray running; then fail "stop managed Xray first"; fi
+	if [ -e /tmp/vasle-tmp ] || [ -L /tmp/vasle-tmp ]; then
+		[ ! -L /tmp/vasle-tmp ] && [ "$(stat -c '%u:%a' /tmp/vasle-tmp)" = 0:700 ] || fail "unsafe runtime directory"
+	fi
+	[ ! -L /tmp/vasle-tmp/refresh.json ] || fail "unsafe refresh state"
+	if [ -f /tmp/vasle-tmp/refresh.json ]; then
+		[ "$(jsonfilter -i /tmp/vasle-tmp/refresh.json -e '@.running')" = false ] || fail "finish subscription updates first"
+	fi
+	STAGE_DIR="/root/vasle-releases/$STAGED"
+	for path in /root/vasle-releases "$STAGE_DIR"; do
+		[ -d "$path" ] && [ ! -L "$path" ] && [ "$(stat -c '%u:%a' "$path")" = 0:700 ] || fail "expected private root-owned directory $path"
+	done
+	VASLE_USIGN_PUBLIC_KEY=
+	VASLE_RELEASE_BASE_URL=
+elif [ -z "$VASLE_RELEASE_BASE_URL" ]; then
 	[ -n "$VASLE_REPOSITORY" ] || fail "release source is not configured; publisher must set VASLE_REPOSITORY or VASLE_RELEASE_BASE_URL"
 	case "$VASLE_REPOSITORY" in */*) ;; *) fail "VASLE_REPOSITORY must be owner/repository" ;; esac
 	REPOSITORY_OWNER=${VASLE_REPOSITORY%%/*}
@@ -102,11 +123,13 @@ if [ -z "$VASLE_RELEASE_BASE_URL" ]; then
 	case "$REPOSITORY_OWNER$REPOSITORY_NAME" in *[!A-Za-z0-9_.-]*|*/*) fail "invalid VASLE_REPOSITORY" ;; esac
 	VASLE_RELEASE_BASE_URL="https://github.com/$VASLE_REPOSITORY/releases"
 fi
+if [ -z "$STAGED" ]; then
 case "$VASLE_RELEASE_BASE_URL" in
 	https://*) ;;
 	*) fail "release base URL must use HTTPS" ;;
 esac
 case "$VASLE_RELEASE_BASE_URL" in *[!A-Za-z0-9._~:/-]*) fail "release base URL contains unsupported characters" ;; esac
+fi
 
 DIST_RELEASE=$(sed -n 's/^DISTRIB_RELEASE=[^A-Za-z0-9]*\([A-Za-z0-9.+_-]*\).*$/\1/p' /etc/openwrt_release | sed -n '1p')
 DIST_TARGET=$(sed -n 's/^DISTRIB_TARGET=[^A-Za-z0-9]*\([A-Za-z0-9._/-]*\).*$/\1/p' /etc/openwrt_release | sed -n '1p')
@@ -128,7 +151,9 @@ fi
 [ -n "$PKG_ARCH" ] || fail "could not determine package architecture"
 
 MANIFEST_NAME="vasle-manifest-${PKG_MANAGER}-${DIST_RELEASE}.txt"
-if [ "$VERSION" = latest ]; then
+if [ -n "$STAGED" ]; then
+	MANIFEST_URL="$STAGE_DIR/$MANIFEST_NAME"
+elif [ "$VERSION" = latest ]; then
 	MANIFEST_URL="$VASLE_RELEASE_BASE_URL/latest/download/$MANIFEST_NAME"
 else
 	MANIFEST_URL="$VASLE_RELEASE_BASE_URL/download/v$VERSION/$MANIFEST_NAME"
@@ -193,9 +218,15 @@ if [ "$YES" != 1 ]; then
 	case "$answer" in y|Y|yes|YES) ;; *) say "installation cancelled"; exit 0 ;; esac
 fi
 
-fetch_https() {
+fetch_asset() {
 	url=$1
 	dest=$2
+	if [ -n "$STAGED" ]; then
+		local_file="$STAGE_DIR/${url##*/}"
+		[ -f "$local_file" ] && [ ! -L "$local_file" ] && [ "$(stat -c '%u:%a' "$local_file")" = 0:600 ] || return 1
+		cp "$local_file" "$dest"
+		return $?
+	fi
 	case "$url" in https://*) ;; *) fail "refusing non-HTTPS download URL" ;; esac
 	if command -v uclient-fetch >/dev/null 2>&1; then
 		uclient-fetch -q -T 30 -O "$dest" "$url"
@@ -210,19 +241,19 @@ TMP_DIR=$(mktemp -d /tmp/vasle-install.XXXXXX) || fail "could not create a priva
 chmod 700 "$TMP_DIR"
 MANIFEST_FILE="$TMP_DIR/manifest.txt"
 PACKAGE_FILE="$TMP_DIR/package"
-fetch_https "$MANIFEST_URL" "$MANIFEST_FILE" || fail "could not download a compatible release manifest; no changes were made"
+fetch_asset "$MANIFEST_URL" "$MANIFEST_FILE" || fail "could not download a compatible release manifest; no changes were made"
 
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 if [ "$PKG_MANAGER" = opkg ]; then
 	if [ -z "$VASLE_USIGN_PUBLIC_KEY" ]; then
 		VASLE_USIGN_PUBLIC_KEY="$TMP_DIR/vasle-usign.pub"
-		fetch_https "${MANIFEST_URL%/*}/vasle-usign.pub" "$VASLE_USIGN_PUBLIC_KEY" || fail "could not download usign key"
+		fetch_asset "${MANIFEST_URL%/*}/vasle-usign.pub" "$VASLE_USIGN_PUBLIC_KEY" || fail "could not download usign key"
 	fi
 	[ -r "$VASLE_USIGN_PUBLIC_KEY" ] || fail "cannot read VASLE_USIGN_PUBLIC_KEY; refusing unsigned installation"
 	[ "$(sha256sum "$VASLE_USIGN_PUBLIC_KEY" | awk '{print $1}')" = c1a3c49a6c9589aa1c7a3e57c780e1cdee902318cd0e10eb9b922f92b93538fa ] || fail "unexpected usign key"
 	command -v usign >/dev/null 2>&1 || fail "usign is unavailable; refusing unsigned installation"
 	MANIFEST_SIGNATURE="$TMP_DIR/manifest.txt.sig"
-	fetch_https "$MANIFEST_URL.sig" "$MANIFEST_SIGNATURE" || fail "could not download the signed manifest; refusing installation"
+	fetch_asset "$MANIFEST_URL.sig" "$MANIFEST_SIGNATURE" || fail "could not download the signed manifest; refusing installation"
 	usign -V -m "$MANIFEST_FILE" -p "$VASLE_USIGN_PUBLIC_KEY" -x "$MANIFEST_SIGNATURE" >/dev/null 2>&1 || fail "release manifest signature verification failed; refusing installation"
 fi
 
@@ -268,22 +299,41 @@ case "$PKG_MANAGER:$M_PACKAGE" in
 esac
 
 PACKAGE_FILE="$TMP_DIR/$M_PACKAGE"
+if [ -n "$STAGED" ]; then
+	current=$(cat /usr/share/vasle/VERSION)
+	awk -v old="$current" -v new="$M_VERSION" -v action="$STAGED" '
+		BEGIN {
+			if (split(old,a,"[.]") != 3 || split(new,b,"[.]") != 3) exit 1
+			for (i=1;i<=3;i++) {
+				if (a[i] !~ /^(0|[1-9][0-9]*)$/ || b[i] !~ /^(0|[1-9][0-9]*)$/ || length(a[i])>8 || length(b[i])>8) exit 1
+				if (!delta) delta=(b[i]+0)-(a[i]+0)
+			}
+			exit !((action=="update" && delta>0) || (action=="rollback" && delta<0))
+		}' || fail "expected a stable version in the requested direction"
+	[ "$XRAY_INSTALLED" = 1 ] || fail "app changes require package-managed Xray"
+fi
 PACKAGE_URL=$(printf '%s/%s' "${MANIFEST_URL%/*}" "$M_PACKAGE")
-fetch_https "$PACKAGE_URL" "$PACKAGE_FILE" || fail "package download failed; no package was installed"
+fetch_asset "$PACKAGE_URL" "$PACKAGE_FILE" || fail "package download failed; no package was installed"
 ACTUAL_SHA256=$(sha256sum "$PACKAGE_FILE" | awk '{ print $1 }')
 [ "$(printf '%s' "$ACTUAL_SHA256" | tr 'A-F' 'a-f')" = "$(printf '%s' "$M_SHA256" | tr 'A-F' 'a-f')" ] || fail "package checksum mismatch; refusing installation"
 
-say "Refreshing $PKG_MANAGER package indexes to resolve Xray and kernel dependencies"
+if [ -z "$STAGED" ]; then say "Refreshing $PKG_MANAGER package indexes to resolve Xray and kernel dependencies"; fi
 if [ "$PKG_MANAGER" = apk ]; then
 	APK_KEYS="$TMP_DIR/keys"
 	mkdir "$APK_KEYS"
-	fetch_https "${MANIFEST_URL%/*}/vasle-apk.pem" "$APK_KEYS/vasle-apk.pem" || fail "could not download APK key"
+	fetch_asset "${MANIFEST_URL%/*}/vasle-apk.pem" "$APK_KEYS/vasle-apk.pem" || fail "could not download APK key"
 	[ "$(sha256sum "$APK_KEYS/vasle-apk.pem" | awk '{print $1}')" = af86fd8c0360b36f2c483bb32aece4592047aba6522169b8f4c52a8f9ed4ac3a ] || fail "unexpected APK key"
 	apk verify --keys-dir "$APK_KEYS" "$PACKAGE_FILE" || fail "publisher APK signature verification failed"
-	# Only add system keys after authenticating the local package independently.
-	cp -L /etc/apk/keys/* "$APK_KEYS/" || fail "could not copy trusted feed keys"
-	apk update || fail "could not refresh trusted APK package indexes; no package was installed"
-else
+	if [ -n "$STAGED" ]; then
+		apk adbdump "$PACKAGE_FILE" >"$TMP_DIR/info" || fail "cannot read APK metadata"
+		grep -Fxq '  name: luci-app-vasle' "$TMP_DIR/info" &&
+			awk -v v="$M_VERSION" '/^  version: / { sub(/-r[0-9]+$/, "", $2); if ($2 == v) ok=1 } END { exit !ok }' "$TMP_DIR/info" || fail "APK metadata mismatch"
+	else
+		# Only add system keys after authenticating the local package independently.
+		cp -L /etc/apk/keys/* "$APK_KEYS/" || fail "could not copy trusted feed keys"
+		apk update || fail "could not refresh trusted APK package indexes; no package was installed"
+	fi
+elif [ -z "$STAGED" ]; then
 	opkg update || fail "could not refresh trusted opkg package indexes; no package was installed"
 fi
 
@@ -335,7 +385,11 @@ done
 say "Saved existing Vasle/legacy settings to $BACKUP_DIR"
 say "Installing $M_PACKAGE through $PKG_MANAGER"
 INSTALL_TRANSACTION=1
-if [ "$PKG_MANAGER" = apk ]; then
+if [ -n "$STAGED" ] && [ "$PKG_MANAGER" = apk ]; then
+	apk --no-network --repositories-file /dev/null --keys-dir "$APK_KEYS" add "$PACKAGE_FILE"
+elif [ "$STAGED" = rollback ]; then
+	opkg install --force-downgrade "$PACKAGE_FILE"
+elif [ "$PKG_MANAGER" = apk ]; then
 	if [ "$REPAIR" = 1 ]; then
 		apk add --keys-dir "$APK_KEYS" --reinstall "$PACKAGE_FILE"
 	else
@@ -352,6 +406,9 @@ fi || {
 	fail "package manager installation failed; existing settings were restored where possible; backup: $BACKUP_DIR"
 }
 INSTALL_TRANSACTION=0
+if [ -n "$STAGED" ]; then
+	[ "$(cat /usr/share/vasle/VERSION)" = "$M_VERSION" ] || fail "installed version mismatch; inspect the package manager and $BACKUP_DIR"
+fi
 
 if [ -e /etc/config/vpn_manager ] || [ -e /etc/vpn-manager/data.json ]; then
 	MIGRATION_STATUS=$(cat /etc/vasle/migration-status 2>/dev/null || true)

@@ -11,6 +11,16 @@ const exports = {};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.translate = translate;
 const persian = {
+    'Vasle package': 'بسته وصله',
+    'Install staged update': 'نصب به‌روزرسانی آماده',
+    'Roll back Vasle': 'بازگشت به نسخه پیشین وصله',
+    'Package change running': 'در حال تغییر بسته',
+    'Package change completed': 'تغییر بسته کامل شد',
+    'Package change failed. Check the installed version.': 'تغییر بسته ناموفق بود. نسخه نصب‌شده را بررسی کنید.',
+    'Install the staged Vasle update?': 'به‌روزرسانی آماده وصله نصب شود؟',
+    'Install the staged older Vasle package?': 'بسته قدیمی‌تر وصله نصب شود؟',
+    'Request accepted. Reopen Settings to check the result.': 'درخواست پذیرفته شد. برای مشاهده نتیجه تنظیمات را دوباره باز کنید.',
+    'Disconnect first. An administrator must stage a signed release. LuCI may reload.': 'ابتدا اتصال را قطع کنید. مدیر باید نسخه امضاشده را آماده کند. ممکن است LuCI دوباره بارگیری شود.',
     Overview: 'نمای کلی',
     Subscriptions: 'اشتراک‌ها',
     'Xray Servers': 'سرورهای Xray',
@@ -549,6 +559,7 @@ function createApi(rpc) {
         setRouterProxy: call('setRouterProxy', 'enabled'),
         setPublicIp: call('setPublicIp', 'enabled'),
         setTunnelStats: call('setTunnelStats', 'enabled'),
+        packageChange: call('packageChange', 'action'),
         setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),
         internetTest: call('internetTest'),
         testLatency: call('testLatency', 'id'),
@@ -1598,6 +1609,20 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
         renderSettings() {
             const self = this;
             const s = this.status || {};
+            function changePackage(action) {
+                const prompt = action === 'update'
+                    ? 'Install the staged Vasle update?'
+                    : 'Install the staged older Vasle package?';
+                if (!confirm(translate(prompt)))
+                    return;
+                return api
+                    .packageChange(action)
+                    .then((result) => {
+                    assertRpcSuccess(result);
+                    notify(translate('Request accepted. Reopen Settings to check the result.'));
+                })
+                    .catch((error) => notify(error.message || translate('Operation failed'), 'error'));
+            }
             const provider = select([
                 ['direct', translate('Direct Internet')],
                 ['xray', 'Xray'],
@@ -1642,6 +1667,18 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                 ['24', translate('Daily')],
             ], String(s.refresh_hours || 6));
             return node('main', { class: 'vpn-content' }, [
+                card('Vasle package', [
+                    text('p', translate('Disconnect first. An administrator must stage a signed release. LuCI may reload.'), 'vpn-muted'),
+                    text('p', s.package_state === 'running'
+                        ? translate('Package change running')
+                        : s.package_state === 'complete'
+                            ? translate('Package change completed')
+                            : s.package_state === 'failed'
+                                ? translate('Package change failed. Check the installed version.')
+                                : ''),
+                    button('Install staged update', () => changePackage('update')),
+                    button('Roll back Vasle', () => changePackage('rollback')),
+                ]),
                 card('Provider and startup', [
                     field('Active provider', provider),
                     button('Apply provider', () => {

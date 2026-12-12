@@ -39,7 +39,7 @@ Once the tag is available, run these commands as root over SSH on OpenWrt. They 
 export VASLE_REPOSITORY=alefvanoon/vasle
 installer=$(mktemp /tmp/vasle-install.XXXXXX) &&
   wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/v0.1.0/install.sh &&
-  echo "bdcf1e3ace10c3b0e42f06b6291cc9391f3ec67af82c075eaf55e5330edb8865  $installer" | sha256sum -c - &&
+  echo "cafef949ba45913b1076c568031b266d65b8c08ce0a5f765222b69be29f0a46c  $installer" | sha256sum -c - &&
   sh "$installer" --version 0.1.0 --dry-run
 ```
 
@@ -84,7 +84,7 @@ OpenWrt 25.12 with APK is the first target. The build workflow also defines expe
 
 ## Updating and Recovery
 
-Subscription refresh is available in LuCI. Application and Xray Core updates remain pending. The CLI provides `vasle backup` and `vasle uninstall`. Uninstall preserves Vasle data by default. See [updates](docs/updates.md) and [recovery](docs/recovery.md).
+Subscription refresh is available in LuCI. Administrators can stage signed Vasle upgrades and downgrades for isolated testing. Xray Core updates remain separate and unavailable in Vasle. The CLI provides `vasle backup`, `vasle restore FILE` and `vasle uninstall`. Uninstall preserves Vasle data by default. See [updates](docs/updates.md) and [recovery](docs/recovery.md).
 
 Reloading LuCI during an update restores the progress notice and Cancel button for users with write access. Cancellation keeps completed imports and discards any pending download when it finishes. The header shows the latest update counts for up to 15 minutes, until another refresh starts or the router reboots.
 

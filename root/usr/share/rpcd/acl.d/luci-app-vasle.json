@@ -1,4 +1,8 @@
 {
+	"vasle-package": {
+		"description": "Apply administrator-staged Vasle packages",
+		"write": { "ubus": { "luci.vasle": [ "packageChange" ] } }
+	},
 	"luci-app-vasle": {
 		"description": "Vasle LuCI controls",
 		"read": {

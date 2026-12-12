@@ -33,6 +33,7 @@
 - [ ] Verify public HTTPS through an isolated test tunnel. Exercise loss of either endpoint and both together before adding ranked fallback servers.
 - [x] Validate raw backup paths and archive structure without extracting files.
 - [x] Stage settings, validate content and Xray, and test restore rollback after injected failures.
-- [ ] Share signed installation and rollback between CLI and LuCI. Keep app updates, Xray updates and subscriptions independent.
+- [x] Share staged signed Vasle installation and rollback between CLI and LuCI using the packaged installer. Keep Xray updates and subscriptions independent.
+- [ ] Verify package authorization and job completion with real rpcd, LuCI and signed release packages.
 - [x] Measure Xray proxy outbound bytes separately from WAN totals. Verify nonzero upload and download through an isolated OpenWrt loopback SOCKS hop.
 - [ ] Verify traffic policies and counters with independent IPv4 and IPv6 LAN and WAN endpoints.

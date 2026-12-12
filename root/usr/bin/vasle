@@ -20,16 +20,16 @@ Commands:
   backup             Create a protected configuration backup
   check-backup FILE  Check archive paths and structure without extracting
   check-update       Check Vasle update availability (not available in this prerelease)
-  update             Update Vasle (not available in this prerelease)
+  update             Install the staged signed Vasle update
   update xray        Update Xray Core (not available in this prerelease)
-  rollback           Restore a previous Vasle version (not available in this prerelease)
+  rollback           Install the staged signed older Vasle version
   rollback xray      Restore a previous Xray version (not available in this prerelease)
   restore FILE       Restore a verified local backup while disconnected
   repair             Repair a Vasle installation (not available in this prerelease)
   uninstall [--purge] [--yes] Stop and uninstall Vasle; --purge also deletes Vasle data
   help               Show this help
 
-Long-running installation and update operations are not available in this prerelease.
+Stage signed app releases under /root/vasle-releases/update or /root/vasle-releases/rollback.
 HELP
 }
 
@@ -169,19 +169,20 @@ case "$command_name" in
 		[ "$#" -eq 0 ] || fail 'check-update does not accept arguments'
 		fail 'software update checks are not implemented in this prerelease'
 		;;
-	update)
-		if [ "$#" -eq 1 ] && [ "$1" = xray ]; then
-			fail 'Xray updates are not implemented in this prerelease'
-		fi
-		[ "$#" -eq 0 ] || fail 'usage: vasle update [xray]'
-		fail 'Vasle updates are not implemented in this prerelease'
-		;;
-	rollback)
-		if [ "$#" -eq 1 ] && [ "$1" = xray ]; then
-			fail 'Xray rollback is not implemented in this prerelease'
-		fi
-		[ "$#" -eq 0 ] || fail 'usage: vasle rollback [xray]'
-		fail 'Vasle rollback is not implemented in this prerelease'
+	update|rollback)
+		[ "$#" -eq 0 ] || fail 'app changes do not update Xray'
+		[ -f /usr/share/vasle/install.sh ] || fail 'installed package helper missing'
+		work=$(mktemp -d /tmp/vasle-package.XXXXXX) || fail 'could not prepare package change'
+		trap 'rm -rf "$work"' EXIT
+		cp /usr/share/vasle/install.sh "$work/installer"
+		cd "$work"
+		export VASLE_PACKAGE_ACTION="$command_name"
+		ucode -e '
+			import { open } from "fs";
+			let lock = open("/etc/vasle", "re");
+			if (!lock || !lock.lock("xn")) exit(1);
+			exit(system("sh ./installer --yes --staged \"$VASLE_PACKAGE_ACTION\"") == 0 ? 0 : 1);
+		' || fail 'package change failed or another operation is running'
 		;;
 	uninstall)
 		uninstall "$@"
