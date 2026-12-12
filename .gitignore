@@ -18,3 +18,10 @@
 *.swo
 
 /node_modules/
+
+# Local packaging and signing material
+*.ipk
+*.apk
+*.tar.gz
+*.key
+*.pem

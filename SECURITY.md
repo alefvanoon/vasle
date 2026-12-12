@@ -17,3 +17,5 @@ Treat imported profiles, subscription feeds, update metadata, and backups as unt
 ## Release security requirements
 
 Before a release, the maintainers must review source and history for private router material, enable repository secret scanning and push protection where available, verify package/update artifacts, and publish a supported-version policy. Secret-scanning alerts must be handled without copying secret values into issues or CI logs.
+
+If a backup or credential has appeared in public history, treat it as exposed. Restrict access, revoke and replace affected credentials, and contact the maintainer privately. Deleting a file from the latest commit leaves earlier copies reachable. Do not attach the file or its contents to a report.

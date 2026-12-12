@@ -2,6 +2,9 @@ name: Feature request
 description: Propose a focused user-facing improvement
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: Use fictional examples. Never share credentials, subscription URLs, router backups, public IPs, logs or private configurations.
   - type: textarea
     id: problem
     attributes:
