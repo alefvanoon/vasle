@@ -25,7 +25,7 @@ Before each route or policy-rule mutation, the helper durably records a `pending
 
 ## Monitored recovery
 
-With Xray monitoring enabled, Vasle checks for an HTTPS 204 response from `connectivitycheck.gstatic.com` through the local Xray probe listener. Three consecutive failures trigger recovery, with a five-minute cooldown between attempts for the same session. A blocked probe destination can cause a false alarm.
+With Xray monitoring enabled, Vasle checks for an HTTPS 204 response from `connectivitycheck.gstatic.com`, then tries `cp.cloudflare.com` only if the first check fails. Each has a dedicated Xray loopback listener and a three-second timeout. Reconnect after upgrading to generate both listeners. Three consecutive rounds where neither endpoint succeeds trigger recovery, with a five-minute cooldown between attempts for the same session.
 
 After restarting Xray or routing, or restoring the original server after a failed fallback, Vasle checks the tunnel again. “Tunnel verified” means the probe succeeded through Xray. LAN forwarding and client DNS still need separate checks. “Tunnel probe failed” means the service or selection was restored but the probe did not succeed.
 

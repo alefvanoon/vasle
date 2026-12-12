@@ -14,7 +14,8 @@ function saveJson(path, state) { stored = state; return true; }
 function serviceRunning(name) { return active; }
 function transparentState() { return { active, partial: false }; }
 function readCommand(command) {
-	assert(index(command, '--connect-to connectivitycheck.gstatic.com:443:127.0.0.1:19091') >= 0);
+	assert(index(command, '--connect-to connectivitycheck.gstatic.com:443:127.0.0.1:19091') >= 0 ||
+	       index(command, '--connect-to cp.cloudflare.com:443:127.0.0.1:19094') >= 0);
 	return shift(probes) || '';
 }
 function selectServer(request) { attempts++; selected = request.args.id; return {result: true}; }
@@ -27,7 +28,8 @@ cat <<'UCODE'
 let candidate = { inbounds: [{tag:'vasle-transparent'}], routing: {rules:[{outboundTag:'direct'}]} };
 applyProtection(candidate);
 applyProtection(candidate);
-assert(length(candidate.inbounds) == 2 && candidate.inbounds[1].listen == '127.0.0.1');
+assert(length(candidate.inbounds) == 3 && candidate.inbounds[1].listen == '127.0.0.1');
+assert(candidate.inbounds[2].listen == '127.0.0.1' && candidate.inbounds[2].port == 19094);
 assert(length(candidate.routing.rules) == 3 && candidate.routing.rules[1].port == '53');
 assert(candidate.routing.rules[1].outboundTag == 'proxy');
 cfg.monitor = false;
@@ -41,17 +43,17 @@ function tick() { clock += 60; assert(healthCheck().result); }
 tick();
 healthCheck();
 assert(stored.failures == 1);
-probes = ['204'];
+probes = ['503', '204'];
 tick();
-assert(stored.failures == 0);
+assert(stored.failures == 0 && stored.verified);
 tick(); tick();
 assert(attempts == 0);
 tick();
 assert(attempts == 2 && selected == 'first');
-assert(stored.status == 'Original server reselected. Tunnel probe failed');
+assert(!stored.verified && stored.status == 'Original server reselected. Tunnel probe failed');
 tick(); tick(); tick(); tick();
 assert(attempts == 2);
-probes = ['503', '204'];
+probes = ['503', '503', '204'];
 tick();
 assert(attempts == 3 && selected == 'backup' && stored.status == 'Fallback verified');
 tick(); tick(); tick();
@@ -64,7 +66,7 @@ clock += 300;
 tick(); tick(); tick();
 assert(active && stored.status == 'Routing restarted. Tunnel verified');
 cfg.fallback = 'deleted';
-probes = ['503', '503', '503', '204'];
+probes = ['503', '503', '503', '503', '503', '503', '204'];
 clock += 300;
 tick(); tick(); tick();
 assert(stored.status == 'Xray restarted. Tunnel verified');

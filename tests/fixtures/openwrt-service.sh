@@ -58,6 +58,9 @@ applyProtection(candidate);
 assert(candidate.inbounds[1].settings.address == 'connectivitycheck.gstatic.com');
 candidate.inbounds[1].settings.address = '127.0.0.1';
 candidate.inbounds[1].settings.port = 19093;
+assert(candidate.inbounds[2].settings.address == 'cp.cloudflare.com');
+candidate.inbounds[2].settings.address = '127.0.0.1';
+candidate.inbounds[2].settings.port = 19093;
 print(sprintf('%J', candidate));
 UCODE
 		} | ucode - >/tmp/probe.json
@@ -73,6 +76,7 @@ UCODE
 			sleep 1
 		done
 		grep -qx healthy /tmp/health-result
+		printf 'GET /check HTTP/1.0\r\nHost: localhost\r\n\r\n' | nc 127.0.0.1 19094 | grep -qx healthy
 		kill "$probe" "$web"
 		echo "Xray loopback probe passed"
 		uci set vasle.main.enabled=1

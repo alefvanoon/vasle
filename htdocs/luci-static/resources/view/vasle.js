@@ -158,6 +158,13 @@ function createApi(rpc) {
 }
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createView = createView;
+function providerLabel(status) {
+    const job = status.refresh;
+    const provider = status.provider || 'Status unavailable';
+    return job
+        ? `${provider} · Updating subscriptions ${job.completed}/${job.total}`
+        : provider;
+}
 function firefoxLabel(fx) {
     if (!fx.available)
         return 'Optional Arman VPN core not installed';
@@ -291,7 +298,7 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                     self.data.selected_server = status.selected.id;
                 self.lastRefresh = new Date().toLocaleTimeString();
                 if (self.statusBadge)
-                    self.statusBadge.textContent = status.provider || 'direct';
+                    self.statusBadge.textContent = providerLabel(status);
                 if (self.tab === 'Firefox VPN') {
                     const requestId = self.signInId;
                     return Promise.all([
@@ -380,7 +387,7 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                 'Settings',
                 'Logs & Diagnostics',
             ];
-            this.statusBadge = text('span', this.statusWarning || this.status.provider || 'Status unavailable', 'vpn-provider-pill');
+            this.statusBadge = text('span', this.statusWarning || providerLabel(this.status), 'vpn-provider-pill');
             const heading = node('header', { class: 'vpn-header' }, [
                 node('div', {}, [
                     text('h2', 'Vasle'),
@@ -436,15 +443,29 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                 : '—';
             const stats = s.traffic || {};
             const server = selected.name || 'No server selected';
-            const connection = node('div', { class: 'vpn-hero ' + (online ? 'is-online' : '') }, [
+            const recent = s.health?.checked &&
+                Math.abs(Date.now() / 1000 - s.health.checked) <= 150;
+            const verified = recent && s.health?.verified;
+            const degraded = online &&
+                s.provider === 'xray' &&
+                s.monitor &&
+                recent &&
+                s.health?.verified === false;
+            const connection = node('div', { class: 'vpn-hero ' + (online && !degraded ? 'is-online' : '') }, [
                 node('div', {}, [
-                    text('div', online
-                        ? 'Connected'
-                        : s.guard === 'armed'
-                            ? 'LAN protection armed'
-                            : s.provider === 'direct'
-                                ? 'Direct Internet'
-                                : 'Not connected', 'vpn-hero-status'),
+                    text('div', degraded
+                        ? 'Check tunnel health'
+                        : online
+                            ? s.provider === 'firefox'
+                                ? 'Firefox VPN running'
+                                : s.monitor && verified
+                                    ? 'Tunnel verified'
+                                    : 'Routing active'
+                            : s.guard === 'armed'
+                                ? 'LAN protection armed'
+                                : s.provider === 'direct'
+                                    ? 'Direct Internet'
+                                    : 'Not connected', 'vpn-hero-status'),
                     text('div', s.provider === 'firefox'
                         ? s.firefox?.country || 'Firefox VPN'
                         : server, 'vpn-hero-server'),
@@ -479,7 +500,7 @@ function createView({ view, ui, poll, profile, element, components, resource, ap
                     : s.provider !== 'xray'
                         ? 'Idle'
                         : s.health?.checked
-                            ? Date.now() / 1000 - s.health.checked > 150
+                            ? !recent
                                 ? 'Check overdue'
                                 : s.health.status || 'Unknown'
                             : 'Waiting for first check'),

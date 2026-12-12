@@ -9,6 +9,7 @@ let db = { subscriptions: [{ id: 'feed', url: 'fixture' }], selected_server: 'ol
 	servers: [{ id: 'old', subscription_id: 'feed' }, { id: 'manual' }] };
 let action = '', token = 'job', request = {args: {token}};
 function loadData() { return json(sprintf('%J', db)); }
+function status() { return { provider: 'direct' }; }
 function saveJson(path, data) {
 	if (path == DATA_FILE) db = data;
 	else files[path] = data;
@@ -41,7 +42,10 @@ cancel = cancelRefresh;
 function run(mode) {
 	action = mode;
 	files[JOB_FILE] = { running:true, token, updated:time(), ids:['feed'], results:[] };
+	let progress = dashboardStatus().refresh;
+	assert(progress.completed == 0 && progress.total == 1 && length(keys(progress)) == 2);
 	runRefresh(token);
+	assert(!dashboardStatus().refresh);
 	assert(!files['tmp/stage-job']);
 	return refreshProgress(request);
 }

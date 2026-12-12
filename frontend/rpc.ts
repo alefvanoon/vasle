@@ -16,9 +16,15 @@ export interface RouterStatus {
   kill_switch?: boolean;
   strict_dns?: boolean;
   monitor?: boolean;
+  refresh?: {completed: number; total: number};
   fallback?: string;
   guard?: string;
-  health?: {status?: string; checked?: number; failures?: number};
+  health?: {
+    status?: string;
+    checked?: number;
+    failures?: number;
+    verified?: boolean;
+  };
   public_ip?: string | null;
   public_ip_enabled?: boolean;
   auto_update?: boolean;

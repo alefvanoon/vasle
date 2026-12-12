@@ -93,25 +93,34 @@ test('generated package lifecycle hooks parse as POSIX shell', (context) => {
     );
     assert.ok(block, `package ${hook} hook exists`);
     const file = path.join(directory, hook);
-    fs.writeFileSync(path.join(directory, 'Makefile'), `${block[0]}
+    fs.writeFileSync(
+      path.join(directory, 'Makefile'),
+      `${block[0]}
 $(file >${hook},$(Package/luci-app-vasle/${hook}))
 all: ;
-`);
+`
+    );
     const generated = spawnSync('make', [], {
       cwd: directory,
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     assert.equal(generated.status, 0, generated.stderr);
     const result = spawnSync('sh', ['-n', file], {encoding: 'utf8'});
     assert.equal(result.status, 0, `${hook}: ${result.stderr}`);
     if (hook === 'postinst') {
       const script = fs.readFileSync(file, 'utf8');
-      const decision = script.match(/^if .*\n\s*\/etc\/init\.d\/vasle disable .*\n\s*\/etc\/init\.d\/vasle-xray disable .*\nfi$/m);
+      const decision = script.match(
+        /^if .*\n\s*\/etc\/init\.d\/vasle disable .*\n\s*\/etc\/init\.d\/vasle-xray disable .*\nfi$/m
+      );
       assert.ok(decision);
       const isolated = decision[0].replaceAll('/etc/init.d/', 'record ');
       for (const enabled of ['1', '0', 'missing']) {
-        const run = spawnSync('sh', ['-c', `
+        const run = spawnSync(
+          'sh',
+          [
+            '-c',
+            `
           uci() {
             [ "$*" = "-q get vasle.main.enabled" ] || return 1
             [ "$enabled" != missing ] || return 1
@@ -120,9 +129,16 @@ all: ;
           record() { echo "$*" >&3; }
           exec 3>&1
           ${isolated}
-        `], {encoding: 'utf8', env: {enabled}});
+        `,
+          ],
+          {encoding: 'utf8', env: {enabled}}
+        );
         assert.equal(run.status, 0, run.stderr);
-        assert.equal(run.stdout, enabled === '1' ? '' : 'vasle disable\nvasle-xray disable\n', enabled);
+        assert.equal(
+          run.stdout,
+          enabled === '1' ? '' : 'vasle disable\nvasle-xray disable\n',
+          enabled
+        );
       }
     }
   }

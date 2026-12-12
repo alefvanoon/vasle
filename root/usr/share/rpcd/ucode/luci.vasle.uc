@@ -697,25 +697,37 @@ function xrayCustomRoutingRule(source) {
 function protectionRules(cfg) {
 	let rules = [];
 	if (cfg.monitor)
-		push(rules, { type: 'field', inboundTag: [ 'vasle-health' ], outboundTag: 'proxy' });
+		push(rules, { type: 'field', inboundTag: [ 'vasle-health', 'vasle-health-secondary' ], outboundTag: 'proxy' });
 	if (cfg.strict_dns)
 		push(rules, { type: 'field', inboundTag: [ 'vasle-transparent' ], network: 'tcp,udp', port: '53', outboundTag: 'proxy' });
 	return rules;
 }
 
+function probeTargets() {
+	return [
+		{ tag: 'vasle-health', host: 'connectivitycheck.gstatic.com', port: 19091 },
+		{ tag: 'vasle-health-secondary', host: 'cp.cloudflare.com', port: 19094 }
+	];
+}
+
 function applyProtection(candidate) {
 	let cfg = settings();
-	let inbounds = filter(candidate.inbounds || [], inbound => inbound.tag != 'vasle-health');
+	let targets = probeTargets();
+	let tags = map(targets, t => t.tag);
+	let inbounds = filter(candidate.inbounds || [], inbound => !(inbound.tag in tags));
 	if (cfg.monitor)
-		push(inbounds, {
-			tag: 'vasle-health', listen: '127.0.0.1', port: 19091, protocol: 'dokodemo-door',
-			settings: { address: 'connectivitycheck.gstatic.com', port: 443, network: 'tcp' }
-		});
+		for (let target in targets)
+			push(inbounds, {
+				tag: target.tag, listen: '127.0.0.1', port: target.port, protocol: 'dokodemo-door',
+				settings: { address: target.host, port: 443, network: 'tcp' }
+			});
 	candidate.inbounds = inbounds;
 	let reserved = protectionRules({ monitor: true, strict_dns: true });
 	let rules = protectionRules(cfg);
 	for (let rule in candidate.routing?.rules || []) {
 		let encoded = sprintf('%J', rule);
+		if (encoded == sprintf('%J', { type: 'field', inboundTag: [ 'vasle-health' ], outboundTag: 'proxy' }))
+			continue;
 		if (encoded != sprintf('%J', reserved[0]) && encoded != sprintf('%J', reserved[1]))
 			push(rules, rule);
 	}
@@ -1565,6 +1577,7 @@ function status() {
 	let uptimeText = readfile('/proc/uptime') || '0';
 	let bootUptime = +(split(uptimeText, ' ')[0] || 0);
 	let startedAt = cfg.started_at;
+	let health = cfg.monitor ? readJson('/var/run/vasle/health.json', {}) : {};
 	let ipCache = readJson('/tmp/vasle-public-ip.json', {});
 	let publicIP = null;
 	if (cfg.public_ip) {
@@ -1584,7 +1597,7 @@ function status() {
 		monitor: cfg.monitor,
 		fallback: cfg.fallback,
 		guard: trim(readCommand('/usr/libexec/vasle/network guard 2>/dev/null')),
-		health: cfg.monitor ? readJson('/var/run/vasle/health.json', {}) : {},
+		health: selected && health.id == selected.id && health.started == startedAt ? health : {},
 		proxy_router: cfg.proxy_router,
 		autoconnect: cfg.autoconnect,
 		auto_update: cfg.auto_update,
@@ -1716,6 +1729,14 @@ function currentJob() {
 	if (job.running && time() - job.updated > 90)
 		return { error: 'Subscription worker timed out' };
 	return job;
+}
+
+function dashboardStatus() {
+	let result = status();
+	let job = currentJob();
+	if (job.running)
+		result.refresh = { completed: length(job.results), total: length(job.ids) };
+	return result;
 }
 
 function startRefresh(id) {
@@ -2136,13 +2157,16 @@ function setProtection(request) {
 function tunnelHealthy() {
 	if (!serviceRunning('vasle-xray') || !transparentState().active)
 		return false;
-	// Fixed loopback forward with public TLS validation. Never retry directly.
-	let code = readCommand("/usr/bin/curl -q --noproxy '*' --silent --max-time 5 --connect-to connectivitycheck.gstatic.com:443:127.0.0.1:19091 --output /dev/null --write-out '%{http_code}' https://connectivitycheck.gstatic.com/generate_204 2>/dev/null");
-	return trim(code) == '204';
+	for (let target in probeTargets()) {
+		let code = readCommand(`/usr/bin/curl -q --noproxy '*' --silent --max-time 3 --connect-to ${target.host}:443:127.0.0.1:${target.port} --output /dev/null --write-out '%{http_code}' https://${target.host}/generate_204 2>/dev/null`);
+		if (trim(code) == '204') return true;
+	}
+	return false;
 }
 
-function recoveryStatus(action) {
-	return action + (tunnelHealthy() ? '. Tunnel verified' : '. Tunnel probe failed');
+function recoveryStatus(state, action) {
+	state.verified = tunnelHealthy();
+	return action + (state.verified ? '. Tunnel verified' : '. Tunnel probe failed');
 }
 
 function healthCheck() {
@@ -2160,6 +2184,7 @@ function healthCheck() {
 		return { result: true };
 	state.checked = now;
 	let healthy = tunnelHealthy();
+	state.verified = healthy;
 	state.failures = healthy ? 0 : state.failures + 1;
 	state.status = healthy ? 'Healthy' : 'Probe failed';
 	if (state.failures >= 3 && now >= state.retry) {
@@ -2175,7 +2200,7 @@ function healthCheck() {
 			let ready = serviceRunning('vasle-xray') ||
 				(init_action('vasle-xray', 'start') == 0 && waitManagedXray());
 			state.status = ready && init_action('vasle', 'start') == 0 && transparentState().active
-				? recoveryStatus('Routing restarted') : 'Routing recovery failed';
+				? recoveryStatus(state, 'Routing restarted') : 'Routing recovery failed';
 		}
 		else if (cfg.fallback && cfg.fallback != id && validId(cfg.fallback) &&
 		         length(filter(data.servers, server => server.id == cfg.fallback && validServer(server)))) {
@@ -2184,17 +2209,18 @@ function healthCheck() {
 				state.status = 'Fallback activation failed';
 			else if (tunnelHealthy()) {
 				state.id = cfg.fallback;
+				state.verified = true;
 				state.status = 'Fallback verified';
 			}
 			else {
 				let restored = selectServer({ args: { id } });
-				state.status = restored.error ? 'Fallback and rollback failed' : recoveryStatus('Original server reselected');
+				state.status = restored.error ? 'Fallback and rollback failed' : recoveryStatus(state, 'Original server reselected');
 			}
 		}
 		else {
 			state.status = init_action('vasle-xray', 'restart') == 0 && waitManagedXray() &&
 				init_action('vasle', 'start') == 0 && transparentState().active
-				? recoveryStatus('Xray restarted') : 'Restart failed';
+				? recoveryStatus(state, 'Xray restarted') : 'Restart failed';
 		}
 	}
 	return saveJson(path, state) ? { result: true } : { error: 'Could not record tunnel health' };
@@ -2314,7 +2340,7 @@ function firefoxSelectLocation(request) {
 }
 
 const methods = {
-	status: { call: status },
+	status: { call: dashboardStatus },
 	getData: { call: function() { return publicData(loadData()); } },
 	saveSubscription: { args: { id: '', name: '', url: '', enabled: true }, call: saveSubscription },
 	deleteSubscription: { args: { id: 'id' }, call: deleteSubscription },

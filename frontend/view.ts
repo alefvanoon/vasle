@@ -13,6 +13,14 @@ import type {
   XrayOptions,
 } from './rpc';
 
+function providerLabel(status: RouterStatus) {
+  const job = status.refresh;
+  const provider = status.provider || 'Status unavailable';
+  return job
+    ? `${provider} · Updating subscriptions ${job.completed}/${job.total}`
+    : provider;
+}
+
 type LoadValues = [RouterStatus, RouterData, FirefoxStatus, FirefoxLocations];
 type Api = ReturnType<typeof createApi>;
 type FirefoxStatus = Awaited<ReturnType<Api['firefoxStatus']>>;
@@ -252,7 +260,7 @@ export function createView({
             self.data.selected_server = status.selected.id;
           self.lastRefresh = new Date().toLocaleTimeString();
           if (self.statusBadge)
-            self.statusBadge.textContent = status.provider || 'direct';
+            self.statusBadge.textContent = providerLabel(status);
           if (self.tab === 'Firefox VPN') {
             const requestId = self.signInId;
             return Promise.all([
@@ -345,7 +353,7 @@ export function createView({
       ];
       this.statusBadge = text(
         'span',
-        this.statusWarning || this.status.provider || 'Status unavailable',
+        this.statusWarning || providerLabel(this.status),
         'vpn-provider-pill'
       );
       const heading = node('header', {class: 'vpn-header'}, [
@@ -421,20 +429,36 @@ export function createView({
         : '—';
       const stats = s.traffic || {};
       const server = selected.name || 'No server selected';
+      const recent =
+        s.health?.checked &&
+        Math.abs(Date.now() / 1000 - s.health.checked) <= 150;
+      const verified = recent && s.health?.verified;
+      const degraded =
+        online &&
+        s.provider === 'xray' &&
+        s.monitor &&
+        recent &&
+        s.health?.verified === false;
       const connection = node(
         'div',
-        {class: 'vpn-hero ' + (online ? 'is-online' : '')},
+        {class: 'vpn-hero ' + (online && !degraded ? 'is-online' : '')},
         [
           node('div', {}, [
             text(
               'div',
-              online
-                ? 'Connected'
-                : s.guard === 'armed'
-                  ? 'LAN protection armed'
-                  : s.provider === 'direct'
-                    ? 'Direct Internet'
-                    : 'Not connected',
+              degraded
+                ? 'Check tunnel health'
+                : online
+                  ? s.provider === 'firefox'
+                    ? 'Firefox VPN running'
+                    : s.monitor && verified
+                      ? 'Tunnel verified'
+                      : 'Routing active'
+                  : s.guard === 'armed'
+                    ? 'LAN protection armed'
+                    : s.provider === 'direct'
+                      ? 'Direct Internet'
+                      : 'Not connected',
               'vpn-hero-status'
             ),
             text(
@@ -495,7 +519,7 @@ export function createView({
             : s.provider !== 'xray'
               ? 'Idle'
               : s.health?.checked
-                ? Date.now() / 1000 - s.health.checked > 150
+                ? !recent
                   ? 'Check overdue'
                   : s.health.status || 'Unknown'
                 : 'Waiting for first check'

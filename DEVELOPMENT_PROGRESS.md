@@ -110,6 +110,10 @@ GNU Make expanded the post-install UCI lookup to an empty string, causing uncond
 
 `sh tools/openwrt-smoke.sh <image.gz> <packages-directory>` passed prepare and verify on isolated OpenWrt 25.12.6 x86-64. Make-expanded hooks disabled boot links on disabled configuration and preserved both enabled links across simulated upgrade and reboot. The guest ran the Ucode recovery scenarios with mocked probe responses and separately passed a real loopback Xray SOCKS probe. Recovery now verifies tunnel health after service or routing restarts and fallback rollback. Full Vasle package transactions, public HTTPS and LAN forwarding remain unverified.
 
+### Monitoring and LuCI status
+
+`make check` passed 132 host tests, syntax, lint, type checks and asset verification. With the local Ucode build on PATH via UCODE and LD_LIBRARY_PATH, `sh tests/health-runtime.sh`, `sh tests/provider-runtime.sh` and `sh tests/refresh-runtime.sh` passed. The plugin compiled with the CI dynamic imports. `sh tools/openwrt-smoke.sh <image.gz> <packages-directory>` passed both boots with both Xray listeners directed to local fixtures. The subsequent verification flag and refresh summary were checked on the host. See the [implementation roadmap](docs/roadmap.md) for remaining phases.
+
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.
