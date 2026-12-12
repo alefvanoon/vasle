@@ -46,6 +46,7 @@ await output(
   (await compiled('components')) +
     (await compiled('servers')) +
     (await compiled('rpc')) +
+    (await compiled('actions')) +
     (await compiled('view')),
-  'exports.createView({visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)})'
+  'exports.createView({actions: exports.createActions, visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)})'
 );

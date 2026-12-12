@@ -1,3 +1,4 @@
+import type {createActions} from './actions';
 import type {Attributes, CreateElement, createComponents} from './components';
 import type {ManualProfile, ServerProfile} from './profile';
 import type {ServerFilters, visibleServers} from './servers';
@@ -37,7 +38,7 @@ type Tab =
   | 'Firefox VPN'
   | 'Settings'
   | 'Logs & Diagnostics';
-interface ViewState {
+export interface ViewState {
   serverFilters?: ServerFilters;
   status: RouterStatus;
   data: RouterData;
@@ -58,7 +59,7 @@ interface ViewState {
   diagnosticResult?: Diagnostics;
   logResult?: LogResult;
 }
-interface ViewMethods {
+export interface ViewMethods {
   load(): Promise<LoadValues>;
   render(values: LoadValues): HTMLDivElement;
   refreshStatus(): Promise<void>;
@@ -81,7 +82,8 @@ interface ViewMethods {
   renderXrayRoutingRuleEditor(): HTMLElement;
   renderDiagnostics(): HTMLElement;
 }
-interface Dependencies {
+export interface Dependencies {
+  actions: typeof createActions;
   visibleServers: typeof visibleServers;
   view: {extend(methods: ViewMethods): unknown};
   ui: {
@@ -113,6 +115,7 @@ function firefoxLabel(fx: FirefoxStatus) {
 
 /** Builds the Vasle LuCI view with its loader-supplied dependencies. */
 export function createView({
+  actions,
   visibleServers,
   view,
   ui,
@@ -139,97 +142,17 @@ export function createView({
     ui.addNotification(null, text('p', message), type || 'info');
   }
 
-  function assertRpcSuccess(result: unknown) {
-    if (
-      result &&
-      typeof result === 'object' &&
-      'error' in result &&
-      result.error
-    ) {
-      throw new Error(String(result.error));
-    }
-  }
-
-  async function waitForRefresh(job: Awaited<ReturnType<Api['refreshAll']>>) {
-    assertRpcSuccess(job);
-    const token = job.token;
-    if (!token) throw new Error('Subscription update did not start');
-    let progress = await api.refreshProgress(token);
-    assertRpcSuccess(progress);
-    if (progress.running) {
-      const label = text('span', 'Updating subscriptions… ');
-      const cancel = button('Cancel', async () => {
-        try {
-          assertRpcSuccess(await api.cancelRefresh(token));
-          label.textContent = 'Update cancelled';
-        } catch {
-          notify('Could not cancel update', 'error');
-        }
-      });
-      const notice = node('div', {}, [label, cancel]);
-      ui.addNotification(null, notice, 'info');
-      try {
-        while (progress.running) {
-          label.textContent = `Updated ${progress.results.length} of ${progress.total} subscriptions `;
-          await new Promise<void>((resolve) =>
-            window.setTimeout(resolve, 1500)
-          );
-          progress = await api.refreshProgress(token);
-          assertRpcSuccess(progress);
-        }
-      } finally {
-        notice.remove();
-      }
-    }
-    if (!Array.isArray(progress.results))
-      throw new Error('Update status unavailable');
-    return progress;
-  }
-
-  async function refreshOne(id: string) {
-    const progress = await waitForRefresh(await api.refreshSubscription(id));
-    if (progress.cancelled) return null;
-    const result = progress.results[0];
-    assertRpcSuccess(result);
-    if (!result?.count) throw new Error('No servers imported');
-    return {
-      count: result.count,
-      duplicates: result.duplicates || 0,
-      errors: result.invalid || 0,
-    };
-  }
-
-  function validSubscriptionId(id: unknown): id is string {
-    return typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id);
-  }
-
-  function newSubscriptionId() {
-    return (
-      'sub-' +
-      Date.now().toString(36) +
-      '-' +
-      Math.random().toString(36).slice(2, 10)
-    );
-  }
+  const {
+    handlers,
+    waitForRefresh,
+    refreshOne,
+    newSubscriptionId,
+    validSubscriptionId,
+    assertRpcSuccess,
+  } = actions(api, ui, components(element), notify);
 
   const methods: ViewMethods & ThisType<ViewState & ViewMethods> = {
-    load() {
-      return Promise.all([
-        api.status().catch(() => {
-          return {};
-        }),
-        api.data().catch(() => {
-          return {subscriptions: [], servers: []};
-        }),
-        api.firefoxStatus().catch(() => {
-          return {available: false};
-        }),
-        api.firefoxLocations().catch(() => {
-          return {locations: []};
-        }),
-      ]);
-    },
-
+    ...handlers,
     render(values) {
       if (!document.querySelector('link[data-vasle-style]')) {
         const style = node('link', {
@@ -321,49 +244,6 @@ export function createView({
             : 'Status unavailable';
           if (self.statusBadge)
             self.statusBadge.textContent = self.statusWarning;
-        });
-    },
-
-    refreshAll() {
-      const self = this;
-      return Promise.all([
-        api.status(),
-        api.data(),
-        api.firefoxStatus(),
-        api.firefoxLocations(),
-      ]).then((v) => {
-        self.status = v[0] || {};
-        if (self.status.provider) {
-          self.statusWarning = undefined;
-          self.lastRefresh = new Date().toLocaleTimeString();
-        }
-        self.data = v[1] || self.data;
-        self.firefox = v[2] || {};
-        self.locations = v[3] || self.locations;
-        return self.signInId
-          ? api
-              .firefoxSignInStatus(self.signInId)
-              .then((signin) => {
-                self.signInStatus = signin;
-                self.draw();
-              })
-              .catch(() => {
-                self.draw();
-              })
-          : self.draw();
-      });
-    },
-
-    perform(promise, message) {
-      const self = this;
-      return promise
-        .then((result) => {
-          assertRpcSuccess(result);
-          notify(message || 'Done', 'info');
-          return self.refreshAll();
-        })
-        .catch((error) => {
-          notify(error.message || 'Operation failed', 'error');
         });
     },
 
@@ -610,25 +490,6 @@ export function createView({
       return n.toFixed(i ? 1 : 0) + ' ' + units[i];
     },
 
-    switchProvider(provider) {
-      if (
-        provider !== 'direct' &&
-        !confirm(
-          'Switch the router’s LAN traffic to ' +
-            provider +
-            '? Current connections may briefly reset.'
-        )
-      ) {
-        return;
-      }
-      void this.perform(
-        api.setProvider(provider),
-        provider === 'direct'
-          ? 'Direct Internet selected'
-          : provider + ' provider selected'
-      );
-    },
-
     renderSubscriptions() {
       const self = this;
       const subs = this.data.subscriptions || [];
@@ -830,28 +691,6 @@ export function createView({
           })
         ),
       ]);
-    },
-
-    updateSubscription(sub) {
-      const self = this;
-      void refreshOne(sub.id)
-        .then((result) => {
-          if (!result) return self.refreshAll();
-          notify(
-            'Updated ' +
-              sub.name +
-              ': ' +
-              result.count +
-              ' servers, ' +
-              result.duplicates +
-              ' duplicates skipped',
-            'info'
-          );
-          return self.refreshAll();
-        })
-        .catch((error) =>
-          notify(error.message || 'Subscription update failed', 'error')
-        );
     },
 
     renderServers() {
@@ -1097,35 +936,6 @@ export function createView({
         ]),
         this.renderManualServerCard(),
       ]);
-    },
-
-    connectServer(server) {
-      const self = this;
-      function connect() {
-        return api
-          .selectServer(server.id)
-          .then((result) => {
-            assertRpcSuccess(result);
-            return (self.status.provider || 'direct') === 'xray'
-              ? {result: true}
-              : api.setProvider('xray');
-          })
-          .then((result) => {
-            assertRpcSuccess(result);
-            notify('Connected to ' + server.name, 'info');
-            return self.refreshAll();
-          })
-          .catch((error) => {
-            notify(error.message || 'Could not connect to server', 'error');
-          });
-      }
-      if (
-        (this.status.provider || 'direct') !== 'xray' &&
-        !confirm('Connect the router’s LAN traffic to ' + server.name + '?')
-      ) {
-        return;
-      }
-      void connect();
     },
 
     renderManualServerCard() {
@@ -1507,7 +1317,7 @@ export function createView({
           field('Monitor Xray and recover', monitor),
           text(
             'p',
-            'Checks connectivitycheck.gstatic.com over the proxy every minute. After three failures Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.',
+            'Checks up to two HTTPS destinations through the proxy every minute. After three failed rounds Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.',
             'vpn-muted'
           ),
           field('Fallback server', fallback),
@@ -2157,6 +1967,7 @@ export function createView({
             api
               .logs()
               .then((result) => {
+                assertRpcSuccess(result);
                 self.logResult = result;
                 self.draw();
               })

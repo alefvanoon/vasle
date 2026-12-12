@@ -68,6 +68,7 @@ interface MockAttributes {
   click?: () => unknown;
 }
 interface TestView {
+  perform(promise: Promise<unknown>, message?: string): Promise<void>;
   renderServers(): MockElement;
   renderManualServerCard(): MockElement;
   serverFilters?: {
@@ -180,6 +181,23 @@ function newView() {
   instance.refreshAll = () => Promise.resolve();
   return instance;
 }
+
+test('failed actions preserve the error and never announce success or redraw', async () => {
+  const instance = newView();
+  let reloads = 0;
+  instance.refreshAll = async () => {
+    reloads++;
+  };
+  await instance.perform(Promise.resolve({result: false}), 'Saved');
+  assert.equal(notice?.children[0], 'Operation failed');
+  await instance.perform(
+    Promise.resolve({result: false, error: 'Busy'}),
+    'Saved'
+  );
+  assert.equal(notice?.children[0], 'Busy');
+  assert.equal(reloads, 0);
+  notice = undefined;
+});
 
 test('reload resumes the current job and cancels only its token', async () => {
   const instance = newView();

@@ -234,30 +234,15 @@ function createApi(rpc) {
     };
 }
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.createView = createView;
-function providerLabel(status) {
-    const job = status.refresh;
-    const provider = status.provider || 'Status unavailable';
-    if (job)
-        return `${provider} · Updating subscriptions ${job.completed}/${job.total}`;
-    const last = status.last_refresh;
-    if (!last)
-        return provider;
-    const label = last.cancelled ? 'Update cancelled' : 'Last update';
-    return `${provider} · ${label} · ${last.completed - last.failed}/${last.total} updated · ${last.failed} failed`;
-}
-function firefoxLabel(fx) {
-    if (!fx.available)
-        return 'Optional Arman VPN core not installed';
-    return fx.running ? 'Core running' : 'Core stopped';
-}
-/** Builds the Vasle LuCI view with its loader-supplied dependencies. */
-function createView({ visibleServers, view, ui, poll, profile, element, components, resource, api, }) {
-    const { navigation, node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element);
-    function notify(message, type) {
-        ui.addNotification(null, text('p', message), type || 'info');
-    }
+exports.createActions = createActions;
+function createActions(api, ui, { text, button, node }, notify) {
     function assertRpcSuccess(result) {
+        if (result &&
+            typeof result === 'object' &&
+            'result' in result &&
+            result.result === false &&
+            !('error' in result && result.error))
+            throw new Error('Operation failed');
         if (result &&
             typeof result === 'object' &&
             'error' in result &&
@@ -324,7 +309,7 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
             '-' +
             Math.random().toString(36).slice(2, 10));
     }
-    const methods = {
+    const handlers = {
         load() {
             return Promise.all([
                 api.status().catch(() => {
@@ -341,6 +326,138 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                 }),
             ]);
         },
+        refreshAll() {
+            const self = this;
+            return Promise.all([
+                api.status(),
+                api.data(),
+                api.firefoxStatus(),
+                api.firefoxLocations(),
+            ]).then((v) => {
+                self.status = v[0] || {};
+                if (self.status.provider) {
+                    self.statusWarning = undefined;
+                    self.lastRefresh = new Date().toLocaleTimeString();
+                }
+                self.data = v[1] || self.data;
+                self.firefox = v[2] || {};
+                self.locations = v[3] || self.locations;
+                return self.signInId
+                    ? api
+                        .firefoxSignInStatus(self.signInId)
+                        .then((signin) => {
+                        self.signInStatus = signin;
+                        self.draw();
+                    })
+                        .catch(() => {
+                        self.draw();
+                    })
+                    : self.draw();
+            });
+        },
+        perform(promise, message) {
+            const self = this;
+            return promise
+                .then((result) => {
+                assertRpcSuccess(result);
+                notify(message || 'Done', 'info');
+                return self.refreshAll();
+            })
+                .catch((error) => {
+                notify(error.message || 'Operation failed', 'error');
+            });
+        },
+        switchProvider(provider) {
+            if (provider !== 'direct' &&
+                !confirm('Switch the router’s LAN traffic to ' +
+                    provider +
+                    '? Current connections may briefly reset.')) {
+                return;
+            }
+            void this.perform(api.setProvider(provider), provider === 'direct'
+                ? 'Direct Internet selected'
+                : provider + ' provider selected');
+        },
+        updateSubscription(sub) {
+            const self = this;
+            void refreshOne(sub.id)
+                .then((result) => {
+                if (!result)
+                    return self.refreshAll();
+                notify('Updated ' +
+                    sub.name +
+                    ': ' +
+                    result.count +
+                    ' servers, ' +
+                    result.duplicates +
+                    ' duplicates skipped', 'info');
+                return self.refreshAll();
+            })
+                .catch((error) => notify(error.message || 'Subscription update failed', 'error'));
+        },
+        connectServer(server) {
+            const self = this;
+            function connect() {
+                return api
+                    .selectServer(server.id)
+                    .then((result) => {
+                    assertRpcSuccess(result);
+                    return (self.status.provider || 'direct') === 'xray'
+                        ? { result: true }
+                        : api.setProvider('xray');
+                })
+                    .then((result) => {
+                    assertRpcSuccess(result);
+                    notify('Connected to ' + server.name, 'info');
+                    return self.refreshAll();
+                })
+                    .catch((error) => {
+                    notify(error.message || 'Could not connect to server', 'error');
+                });
+            }
+            if ((this.status.provider || 'direct') !== 'xray' &&
+                !confirm('Connect the router’s LAN traffic to ' + server.name + '?')) {
+                return;
+            }
+            void connect();
+        },
+    };
+    return {
+        handlers,
+        waitForRefresh,
+        refreshOne,
+        newSubscriptionId,
+        validSubscriptionId,
+        assertRpcSuccess,
+    };
+}
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.createView = createView;
+function providerLabel(status) {
+    const job = status.refresh;
+    const provider = status.provider || 'Status unavailable';
+    if (job)
+        return `${provider} · Updating subscriptions ${job.completed}/${job.total}`;
+    const last = status.last_refresh;
+    if (!last)
+        return provider;
+    const label = last.cancelled ? 'Update cancelled' : 'Last update';
+    return `${provider} · ${label} · ${last.completed - last.failed}/${last.total} updated · ${last.failed} failed`;
+}
+function firefoxLabel(fx) {
+    if (!fx.available)
+        return 'Optional Arman VPN core not installed';
+    return fx.running ? 'Core running' : 'Core stopped';
+}
+/** Builds the Vasle LuCI view with its loader-supplied dependencies. */
+function createView({ actions, visibleServers, view, ui, poll, profile, element, components, resource, api, }) {
+    const { navigation, node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element);
+    function notify(message, type) {
+        ui.addNotification(null, text('p', message), type || 'info');
+    }
+    const { handlers, waitForRefresh, refreshOne, newSubscriptionId, validSubscriptionId, assertRpcSuccess, } = actions(api, ui, components(element), notify);
+    const methods = {
+        ...handlers,
         render(values) {
             if (!document.querySelector('link[data-vasle-style]')) {
                 const style = node('link', {
@@ -433,47 +550,6 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                     : 'Status unavailable';
                 if (self.statusBadge)
                     self.statusBadge.textContent = self.statusWarning;
-            });
-        },
-        refreshAll() {
-            const self = this;
-            return Promise.all([
-                api.status(),
-                api.data(),
-                api.firefoxStatus(),
-                api.firefoxLocations(),
-            ]).then((v) => {
-                self.status = v[0] || {};
-                if (self.status.provider) {
-                    self.statusWarning = undefined;
-                    self.lastRefresh = new Date().toLocaleTimeString();
-                }
-                self.data = v[1] || self.data;
-                self.firefox = v[2] || {};
-                self.locations = v[3] || self.locations;
-                return self.signInId
-                    ? api
-                        .firefoxSignInStatus(self.signInId)
-                        .then((signin) => {
-                        self.signInStatus = signin;
-                        self.draw();
-                    })
-                        .catch(() => {
-                        self.draw();
-                    })
-                    : self.draw();
-            });
-        },
-        perform(promise, message) {
-            const self = this;
-            return promise
-                .then((result) => {
-                assertRpcSuccess(result);
-                notify(message || 'Done', 'info');
-                return self.refreshAll();
-            })
-                .catch((error) => {
-                notify(error.message || 'Operation failed', 'error');
             });
         },
         draw() {
@@ -646,17 +722,6 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
             }
             return n.toFixed(i ? 1 : 0) + ' ' + units[i];
         },
-        switchProvider(provider) {
-            if (provider !== 'direct' &&
-                !confirm('Switch the router’s LAN traffic to ' +
-                    provider +
-                    '? Current connections may briefly reset.')) {
-                return;
-            }
-            void this.perform(api.setProvider(provider), provider === 'direct'
-                ? 'Direct Internet selected'
-                : provider + ' provider selected');
-        },
         renderSubscriptions() {
             const self = this;
             const subs = this.data.subscriptions || [];
@@ -816,23 +881,6 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                     });
                 })),
             ]);
-        },
-        updateSubscription(sub) {
-            const self = this;
-            void refreshOne(sub.id)
-                .then((result) => {
-                if (!result)
-                    return self.refreshAll();
-                notify('Updated ' +
-                    sub.name +
-                    ': ' +
-                    result.count +
-                    ' servers, ' +
-                    result.duplicates +
-                    ' duplicates skipped', 'info');
-                return self.refreshAll();
-            })
-                .catch((error) => notify(error.message || 'Subscription update failed', 'error'));
         },
         renderServers() {
             const self = this;
@@ -1038,32 +1086,6 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                 ]),
                 this.renderManualServerCard(),
             ]);
-        },
-        connectServer(server) {
-            const self = this;
-            function connect() {
-                return api
-                    .selectServer(server.id)
-                    .then((result) => {
-                    assertRpcSuccess(result);
-                    return (self.status.provider || 'direct') === 'xray'
-                        ? { result: true }
-                        : api.setProvider('xray');
-                })
-                    .then((result) => {
-                    assertRpcSuccess(result);
-                    notify('Connected to ' + server.name, 'info');
-                    return self.refreshAll();
-                })
-                    .catch((error) => {
-                    notify(error.message || 'Could not connect to server', 'error');
-                });
-            }
-            if ((this.status.provider || 'direct') !== 'xray' &&
-                !confirm('Connect the router’s LAN traffic to ' + server.name + '?')) {
-                return;
-            }
-            void connect();
         },
         renderManualServerCard() {
             const self = this;
@@ -1307,7 +1329,7 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                     field('Strict LAN DNS', strictDns),
                     text('p', 'Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.', 'vpn-muted'),
                     field('Monitor Xray and recover', monitor),
-                    text('p', 'Checks connectivitycheck.gstatic.com over the proxy every minute. After three failures Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.', 'vpn-muted'),
+                    text('p', 'Checks up to two HTTPS destinations through the proxy every minute. After three failed rounds Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.', 'vpn-muted'),
                     field('Fallback server', fallback),
                     button('Save protection settings', () => {
                         if (strictDns.value === '1' &&
@@ -1758,6 +1780,7 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
                         api
                             .logs()
                             .then((result) => {
+                            assertRpcSuccess(result);
                             self.logResult = result;
                             self.draw();
                         })
@@ -1778,5 +1801,5 @@ function createView({ visibleServers, view, ui, poll, profile, element, componen
     return view.extend(methods);
 }
 
-return exports.createView({visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)});
+return exports.createView({actions: exports.createActions, visibleServers: exports.visibleServers, components: exports.createComponents, view, ui, poll, profile, element: E, resource: (name) => L.resource(name), api: exports.createApi(rpc)});
 }
