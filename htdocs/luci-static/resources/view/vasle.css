@@ -58,7 +58,7 @@
 .vpn-active-routing { display: grid; gap: .55rem; border-top: 1px solid var(--vpn-border); padding-top: .9rem; }
 .vpn-active-routing h4, .vpn-active-routing p { margin: 0; }
 .vpn-active-rule-list { display: grid; gap: .5rem; }
-.vpn-active-rule { display: grid; gap: .45rem; min-width: 0; padding: .65rem .75rem; border: 1px solid var(--vpn-border); border-left: 3px solid var(--vpn-accent); border-radius: .4rem; background: color-mix(in srgb, var(--vpn-border) 16%, var(--vpn-surface)); }
+.vpn-active-rule { display: grid; gap: .45rem; min-width: 0; padding: .65rem .75rem; border: 1px solid var(--vpn-border); border-inline-start: 3px solid var(--vpn-accent); border-radius: .4rem; background: color-mix(in srgb, var(--vpn-border) 16%, var(--vpn-surface)); }
 .vpn-active-rule-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
 .vpn-active-rule-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .vpn-active-rule-tools .cbi-button { margin: 0; }
@@ -67,7 +67,15 @@
 .vpn-active-rule-match { overflow-wrap: anywhere; color: var(--vpn-muted); }
 .vpn-active-rule-editor { display: grid; gap: .65rem; padding-top: .6rem; border-top: 1px solid var(--vpn-border); }
 .vpn-active-rule-editor > p { margin: 0; }
+.vpn-filters { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.vasle :is(button,input,select,textarea):focus-visible { outline: 2px solid var(--vpn-accent); outline-offset: 3px; }
+.vasle .vpn-table :is(th,td) { text-align: start; }
+.vasle .vpn-table small, .vasle input[type=url] { direction: ltr; unicode-bidi: isolate; }
+.vasle .vpn-provider-pill { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
+	.vpn-header, .vpn-hero { flex-wrap: wrap; }
+	.vasle .vpn-content, .vasle .vpn-card { min-width: 0; }
+	.vasle .vpn-tabs button, .vasle .vpn-row-actions button { min-height: 44px; white-space: normal; }
 	.vpn-header { align-items: flex-start; }
 	.vpn-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.vpn-tabs .cbi-button { width: 100%; }

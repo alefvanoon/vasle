@@ -136,6 +136,9 @@ export interface SignInStatus extends RpcResult {
   message?: string;
 }
 interface Diagnostics extends RpcResult {
+  xray?: boolean;
+  transparent_proxy?: boolean;
+  firefox?: boolean;
   dns?: {ok: boolean; summary: string};
   internet_test?: string;
 }

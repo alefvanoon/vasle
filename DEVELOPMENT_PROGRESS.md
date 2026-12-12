@@ -126,6 +126,10 @@ The slow-child regression reproduced duplicate TERM delivery before the fix. The
 
 Split storage, validation, subscriptions, provider transitions, recovery and related code into ordered source units. `npm run build:rpc` changed only two blank lines in the assembled plugin. Host Ucode provider, health and refresh runtime scenarios passed. The source units share a single runtime scope. Packaged rpcd integration remains pending.
 
+### APK hook lifecycle and server filtering
+
+The offline guest reproduced an APK removal error with the opkg action check. The APK build now selects removal in the two deinstall hooks. `sh tools/openwrt-smoke.sh IMAGE.gz APK_DIRECTORY SDK_APK` passed both boots with disposable signed fixture APKs. SDK defaults, release dependencies, interrupted transactions and IPKs remain unverified. Host tests passed 135/135 after updating the cron fixture to expand Make syntax. LuCI filters by subscription, favorite and transport and limits bulk ping and lowest-ping selection to visible rows.
+
 ## Pending work and blockers
 
 1. Complete OpenWrt VM/hardware verification; host checks do not validate router APIs or networking.

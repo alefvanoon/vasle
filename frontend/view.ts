@@ -1,5 +1,6 @@
 import type {Attributes, CreateElement, createComponents} from './components';
 import type {ManualProfile, ServerProfile} from './profile';
+import type {ServerFilters, visibleServers} from './servers';
 import type {
   createApi,
   ExistingRoutingRule,
@@ -37,6 +38,7 @@ type Tab =
   | 'Settings'
   | 'Logs & Diagnostics';
 interface ViewState {
+  serverFilters?: ServerFilters;
   status: RouterStatus;
   data: RouterData;
   firefox: FirefoxStatus;
@@ -80,6 +82,7 @@ interface ViewMethods {
   renderDiagnostics(): HTMLElement;
 }
 interface Dependencies {
+  visibleServers: typeof visibleServers;
   view: {extend(methods: ViewMethods): unknown};
   ui: {
     addNotification(
@@ -110,6 +113,7 @@ function firefoxLabel(fx: FirefoxStatus) {
 
 /** Builds the Vasle LuCI view with its loader-supplied dependencies. */
 export function createView({
+  visibleServers,
   view,
   ui,
   poll,
@@ -856,37 +860,52 @@ export function createView({
     renderServers() {
       const self = this;
       const servers = (this.data.servers || []).slice();
-      const search = input('Search name, protocol, or location', '', 'search');
+      const filters = (this.serverFilters ??= {
+        search: '',
+        sort: 'name',
+        subscription: '',
+        favorites: '',
+      });
+      const subscriptions = this.data.subscriptions || [];
+      if (!subscriptions.some((s) => s.id === filters.subscription))
+        filters.subscription = '';
+      const search = input(
+        'Name, protocol, address or transport',
+        filters.search,
+        'search'
+      );
+      const subscription = select(
+        [
+          ['', 'All subscriptions'],
+          ...subscriptions.map((s) => [s.id, s.name]),
+        ],
+        filters.subscription,
+        {'aria-label': 'Subscription'}
+      );
+      const favorites = select(
+        [
+          ['', 'All servers'],
+          ['only', 'Favorites only'],
+        ],
+        filters.favorites,
+        {'aria-label': 'Favorites'}
+      );
       const sort = select(
         [
           ['name', 'Name'],
           ['latency', 'Latency'],
           ['protocol', 'Protocol'],
         ],
-        'name'
+        filters.sort,
+        {'aria-label': 'Sort servers'}
       );
+      const visible = () => visibleServers(servers, filters);
       function filterRows() {
-        const q = search.value.toLowerCase();
-        const key = sort.value;
-        const rows = servers.filter((server) => {
-          return (
-            !q ||
-            [server.name, server.protocol, server.address]
-              .join(' ')
-              .toLowerCase()
-              .indexOf(q) >= 0
-          );
-        });
-        rows.sort((a, b) => {
-          if (key === 'latency') {
-            return (
-              (a.latency == null ? 99999 : a.latency) -
-              (b.latency == null ? 99999 : b.latency)
-            );
-          }
-          const field = key === 'protocol' ? 'protocol' : 'name';
-          return String(a[field] || '').localeCompare(String(b[field] || ''));
-        });
+        const rows = visible();
+        if (!rows.length)
+          return [
+            node('tr', {}, [node('td', {colspan: 7}, ['No matching servers'])]),
+          ];
         return rows.map((server) => {
           const selected = self.data.selected_server === server.id;
           const sub = (self.data.subscriptions || []).find((item) => {
@@ -910,12 +929,20 @@ export function createView({
                 },
                 selected ? '' : 'cbi-button-action'
               ),
-              button(server.favorite ? '★' : '☆', () => {
-                void self.perform(
-                  api.setFavorite(server.id, !server.favorite),
-                  'Favorite updated'
-                );
-              }),
+              button(
+                server.favorite ? '★' : '☆',
+                () => {
+                  void self.perform(
+                    api.setFavorite(server.id, !server.favorite),
+                    'Favorite updated'
+                  );
+                },
+                '',
+                {
+                  'aria-label': 'Favorite ' + server.name,
+                  'aria-pressed': String(!!server.favorite),
+                }
+              ),
               button('Test', () => {
                 void self.perform(
                   api.testLatency(server.id),
@@ -949,6 +976,12 @@ export function createView({
         ]),
       ]);
       function update() {
+        Object.assign(filters, {
+          search: search.value,
+          sort: sort.value,
+          subscription: subscription.value,
+          favorites: favorites.value,
+        });
         const tbody = table.querySelector('tbody');
         if (!tbody) {
           return;
@@ -962,8 +995,10 @@ export function createView({
       }
       search.addEventListener('input', update);
       sort.addEventListener('change', update);
-      const testAll = button('Test all servers', () => {
-        const queue = servers.slice();
+      subscription.addEventListener('change', update);
+      favorites.addEventListener('change', update);
+      const testAll = button('Ping visible servers', () => {
+        const queue = visible();
         let active = 0;
         let finished = 0;
         if (!queue.length) {
@@ -1001,8 +1036,9 @@ export function createView({
           next();
         }
       });
-      const fastest = button('Connect fastest available', () => {
-        const queue = servers.slice();
+      const fastest = button('Connect lowest ping in view', () => {
+        const queue = visible();
+        const total = queue.length;
         let active = 0;
         const results: Array<
           Pick<ServerSummary, 'id' | 'name'> & {latency: number}
@@ -1013,7 +1049,7 @@ export function createView({
         }
         function next() {
           if (!queue.length) {
-            if (!active && done === servers.length) {
+            if (!active && done === total) {
               results.sort((a, b) => {
                 return a.latency - b.latency;
               });
@@ -1053,8 +1089,12 @@ export function createView({
       });
       return node('main', {class: 'vpn-content'}, [
         card('Xray servers', [
-          field('Search', search),
-          field('Sort by', sort),
+          node('div', {class: 'vpn-filters'}, [
+            field('Search', search),
+            field('Subscription', subscription),
+            field('Favorites', favorites),
+            field('Sort by', sort),
+          ]),
           node('div', {class: 'vpn-actions'}, [testAll, fastest]),
           table,
         ]),
@@ -2098,7 +2138,22 @@ export function createView({
                 'p',
                 'Run checks to inspect DNS, Xray, transparent proxy, and optional Firefox VPN.'
               ),
-          diag.internet_test ? text('p', diag.internet_test, 'vpn-muted') : '',
+          diag.dns
+            ? node('div', {class: 'vpn-stat-grid'}, [
+                this.statCard(
+                  'Xray service',
+                  diag.xray ? 'Running' : 'Stopped'
+                ),
+                this.statCard(
+                  'Traffic interception',
+                  diag.transparent_proxy ? 'Active' : 'Inactive'
+                ),
+                this.statCard(
+                  'Firefox VPN core',
+                  diag.firefox ? 'Running' : 'Stopped or unavailable'
+                ),
+              ])
+            : '',
         ]),
         card('Redacted service logs', [
           button('Load logs', () => {

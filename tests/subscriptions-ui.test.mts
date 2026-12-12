@@ -53,6 +53,7 @@ function rpcStub(options: {method: string}) {
 }
 
 interface MockElement {
+  addEventListener?(): void;
   remove?(): void;
   tag: string;
   attrs: MockAttributes;
@@ -67,6 +68,14 @@ interface MockAttributes {
   click?: () => unknown;
 }
 interface TestView {
+  renderServers(): MockElement;
+  renderManualServerCard(): MockElement;
+  serverFilters?: {
+    search: string;
+    sort: string;
+    favorites: string;
+    subscription: string;
+  };
   render(values: unknown[]): MockElement;
   data: Pick<RouterData, 'subscriptions'>;
   editSubscription: Subscription | null;
@@ -93,6 +102,7 @@ function element(
     value: attrs.value || '',
     placeholder: attrs.placeholder || '',
     remove() {},
+    addEventListener() {},
   };
 }
 
@@ -195,6 +205,54 @@ test('reload resumes the current job and cancels only its token', async () => {
   resumePoll();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(reloads, 1);
+});
+
+test('filtered ping only visits matching favorites in the selected subscription', async () => {
+  const instance = newView();
+  instance.renderManualServerCard = () => element('div', {}, []);
+  instance.serverFilters = {
+    search: ' WS ',
+    sort: 'latency',
+    favorites: 'only',
+    subscription: 'a',
+  };
+  const base = {
+    name: 'Sample',
+    address: 'example.invalid',
+    protocol: 'vless',
+    network: 'ws',
+    security: 'tls',
+    port: 443,
+    subscription_id: 'a',
+    favorite: true,
+  };
+  Object.assign(instance.data, {
+    subscriptions: [
+      {id: 'a', name: 'First'},
+      {id: 'b', name: 'Second'},
+    ],
+    servers: [
+      {...base, id: 'visible'},
+      {...base, id: 'hidden', favorite: false},
+      {...base, id: 'other', subscription_id: 'b'},
+      {...base, id: 'tcp', network: 'tcp'},
+    ],
+  });
+  const panel = instance.renderServers();
+  const ping = find(panel, (item) =>
+    item.children.includes('Ping visible servers')
+  );
+  assert.ok(ping?.attrs.click);
+  const start = calls.length;
+  ping.attrs.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    calls
+      .slice(start)
+      .filter((call) => call.method === 'testLatency')
+      .map((call) => call.args[0]),
+    ['visible']
+  );
 });
 
 test('polling preserves editable panels and avoids reloading server data', async () => {
