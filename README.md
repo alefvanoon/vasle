@@ -74,7 +74,7 @@ Vasle depends on LuCI, rpcd, firewall4/nftables, Xray Core, the GeoIP database (
 
 ## Usage
 
-Open **LuCI → Services → Vasle**, add a subscription or server, select a profile, and connect. Traffic interception starts only after a valid profile is selected and Vasle is enabled. Router-originated TCP and UDP can opt in under **Settings → Router traffic**. Port 53 DNS bypasses interception by default. While disconnected, use **Settings → LAN protection and recovery** to opt into strict LAN DNS, the LAN kill switch or Xray monitoring and failover. Strict DNS requires public DNS addresses configured on clients. See the [networking guide](docs/networking.md) for routing and DNS behavior.
+Open **LuCI → Services → Vasle**, add a subscription or server, select a profile, and connect. Traffic interception starts only after a valid profile is selected and Vasle is enabled. Router-originated TCP and UDP can opt in under **Settings → Router traffic**. In this checkout, LAN DNS on TCP and UDP port 53 enters Xray in both modes. While disconnected, use **Settings → LAN protection and recovery** to opt into strict LAN DNS, the LAN kill switch or Xray monitoring and failover. Strict DNS sends all intercepted queries through the proxy to 1.1.1.1. With it off, public resolvers follow normal routing and private DNS destinations use 1.1.1.1 through the proxy. Local names may stop resolving. The original v0.1.0 release still blocks router DNS in strict mode. See the [networking guide](docs/networking.md) for routing and DNS behavior.
 
 ### CLI
 

@@ -21,6 +21,8 @@ make check
 
 CI also runs `sh tests/provider-runtime.sh` and `sh tests/health-runtime.sh` to exercise provider transitions, monitoring and recovery with in-memory service doubles. Set `UCODE` to the host interpreter path. With Xray installed, `sh tests/xray-protection.sh` validates a synthetic protection configuration offline.
 
+For an offline LAN DNS test on Linux, run `sh tests/lan-dns.sh` as an unprivileged user with user and network namespaces enabled. It requires Ucode, Xray, dnsmasq, dig, iproute2, nftables, unshare, nsenter and kernel TProxy support. The test creates isolated client and router namespaces. A loopback DNS fixture stands in for the proxy exit, and test subnets replace the GeoIP database. It checks TCP and UDP over IPv4 and IPv6, strict fallback blocking and explicit release.
+
 ## Offline OpenWrt smoke test
 
 Download the [OpenWrt 25.12.6 x86-64 generic ext4 disk](https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-25.12.6-x86-64-generic-ext4-combined.img.gz). Place the [signed package index](https://downloads.openwrt.org/releases/25.12.6/packages/x86_64/packages/packages.adb), [coreutils](https://downloads.openwrt.org/releases/25.12.6/packages/x86_64/packages/coreutils-9.9-r2.apk), [coreutils-stat](https://downloads.openwrt.org/releases/25.12.6/packages/x86_64/packages/coreutils-stat-9.9-r2.apk) and [Xray Core](https://downloads.openwrt.org/releases/25.12.6/packages/x86_64/packages/xray-core-26.11.9-r1.apk) in a separate directory. From the repository root, run the following command on a Linux host with QEMU and GNU coreutils.
