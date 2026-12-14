@@ -1,12 +1,12 @@
 # Release process
 
-The first planned prerelease is v0.1.0. The package revision starts at 1. Before tagging, run `make check` to confirm that the README installer checksum and version match the checkout. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
+The first planned prerelease is v0.1.0. The package revision starts at 1. Keep the README checksum pinned to the tag in its download URL. When updating the example, use the SHA-256 of `install.sh` from that tag and update both version arguments. Run `make check` with the referenced tag available locally. The installer test reads the tagged file directly from Git and fails if the tag is missing. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
 
 ## Signing setup
 
 The owner keeps both private keys outside Git under `$XDG_CONFIG_HOME/vasle/release` (default `~/.config/vasle/release`). Back up this directory securely. Only public keys belong in `package/keys/`. Never paste a private key into chat, a command argument or a workflow file.
 
-1. For a **new publisher only**, run `sh tools/release-keys.sh generate` with OpenSSL and OpenWrt usign available. Vasle already has keys. Generation refuses to overwrite an existing directory. For rotation update the checked-in public keys, installer pins and README checksum together.
+1. For a **new publisher only**, run `sh tools/release-keys.sh generate` with OpenSSL and OpenWrt usign available. Vasle already has keys. Generation refuses to overwrite an existing directory. For rotation update the checked-in public keys and installer pins together. Update the README checksum when switching to the new tag.
 2. In GitHub Settings → Environments, create `release`. Restrict deployments to protected release tags matching `v*` and configure a trusted reviewer. Protect tag creation and review the exact workflow and code before approving a deployment.
 3. From the project root, authenticate GitHub CLI with `gh auth login`, then run `sh tools/release-keys.sh upload` as the key owner. This compares the public keys, uploads `VASLE_USIGN_PRIVATE_KEY` and `VASLE_APK_PRIVATE_KEY` to the release environment over stdin, and sets the repository variable `VASLE_DRAFT_RELEASE_ENABLED=true`. It replaces existing secrets with those names. Check with `gh secret list --env release --repo alefvanoon/vasle`.
 4. Run `make check` and a development build before tagging. For an offline test with disposable keys, put SDK apk and usign on PATH and run `sh tests/sign-release.sh /path/to/vasle.apk`. This uses a real APK and synthetic IPK metadata.

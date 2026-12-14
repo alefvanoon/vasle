@@ -2,7 +2,7 @@
 
 The installer detects the OpenWrt version, target, package manager and architecture. It selects a manifest by release and package manager. Native dependencies such as Xray Core must be available from matching router feeds.
 
-The [README install script](../README.md#install-script) targets `alefvanoon/vasle`. Until v0.1.0 is tagged, use the local checkout for a preview on an isolated OpenWrt test system.
+The [README install script](../README.md#install-script) targets `alefvanoon/vasle`. Use the local checkout for a preview on an isolated OpenWrt test system.
 
 ```sh
 VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.0 --dry-run

@@ -42,18 +42,18 @@ The preview reports the target, available storage, memory, and manifest URL. It 
 
 ### Install script
 
-**For a future signed release.** Wait for the v0.1.0 tag, a matching manifest, and a signed package. See the [installation guide](docs/installation.md) for publisher key verification and upgrade caveats. Never bypass package signature checks.
+**The [v0.1.0 installer](https://github.com/alefvanoon/vasle/blob/v0.1.0/install.sh) requires a matching manifest and a signed package.** See the [installation guide](docs/installation.md) for publisher key verification and upgrade caveats. Never bypass package signature checks.
 
 <details>
 <summary>Preview and install v0.1.0 once the release assets are available</summary>
 
-On an isolated OpenWrt system, run as root to download the pinned installer, verify its checksum, and preview the lookup.
+On an isolated OpenWrt system, run as root to download the pinned installer, verify its checksum, and preview the lookup. If verification fails, stop and do not run the downloaded script.
 
 ```sh
 export VASLE_REPOSITORY=alefvanoon/vasle
 installer=$(mktemp /tmp/vasle-install.XXXXXX) &&
   wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/v0.1.0/install.sh &&
-  echo "cafef949ba45913b1076c568031b266d65b8c08ce0a5f765222b69be29f0a46c  $installer" | sha256sum -c - &&
+  echo "bdcf1e3ace10c3b0e42f06b6291cc9391f3ec67af82c075eaf55e5330edb8865  $installer" | sha256sum -c - &&
   sh "$installer" --version 0.1.0 --dry-run
 ```
 
