@@ -29,17 +29,17 @@ Vasle brings VLESS and VMess profiles, subscription refresh, favorites, latency 
 
 ## Install
 
-**v0.1.0 is in preparation.** The download below requires the GitHub tag. Installation also requires a signed package and a matching device manifest. The provisional checks require 48 MiB of writable space and 96 MiB of available RAM.
+The commands below use the **v0.1.0** installer. Installation also requires a signed package and a matching device manifest. The provisional checks require 48 MiB of writable space and 96 MiB of available RAM.
 
 ### Install script
 
-Once the tag is available, run these commands as root over SSH on OpenWrt. They download [install.sh](install.sh), verify its checksum, and preview the package lookup.
+Run the entire block as root over SSH on OpenWrt. It downloads [the v0.1.0 installer](https://github.com/alefvanoon/vasle/blob/v0.1.0/install.sh), verifies its SHA-256 checksum, and previews the package lookup. If verification fails, stop and do not run the downloaded script.
 
 ```sh
 export VASLE_REPOSITORY=alefvanoon/vasle
 installer=$(mktemp /tmp/vasle-install.XXXXXX) &&
   wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/v0.1.0/install.sh &&
-  echo "cafef949ba45913b1076c568031b266d65b8c08ce0a5f765222b69be29f0a46c  $installer" | sha256sum -c - &&
+  echo "bdcf1e3ace10c3b0e42f06b6291cc9391f3ec67af82c075eaf55e5330edb8865  $installer" | sha256sum -c - &&
   sh "$installer" --version 0.1.0 --dry-run
 ```
 

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
@@ -205,8 +205,7 @@ test('installer shell syntax is valid', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('README pins the release installer and previews before installation', () => {
-  const version = readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
+function readmeInstallCommands() {
   const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
   const section = readme
     .split('### Install script')[1]
@@ -216,8 +215,27 @@ test('README pins the release installer and previews before installation', () =>
     (match) => match[1]
   );
   assert.equal(commands.length, 2);
+  return commands;
+}
+
+test('README checksum matches install.sh at the downloaded Git tag', () => {
+  const [preview] = readmeInstallCommands();
+  const url = preview.match(/wget -O "\$installer" (https:\/\/\S+) &&/);
+  assert.ok(url, 'Expected a pinned installer download');
+  const tag = new URL(url[1]).pathname.split('/').at(-2);
+  assert.ok(tag && /^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag));
+  const bytes = execFileSync('git', ['show', 'refs/tags/' + tag + ':install.sh'], {
+    cwd: root,
+  });
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const checksum = preview.match(/echo "([a-f0-9]{64})  \$installer" \| sha256sum -c - &&/);
+  assert.equal(checksum?.[1], digest, 'README SHA-256 for ' + tag + ':install.sh');
+});
+
+test('README pins the release installer and previews before installation', () => {
+  const version = readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
+  const commands = readmeInstallCommands();
   const [preview, install] = commands;
-  const digest = createHash('sha256').update(installer).digest('hex');
   assert.ok(preview.includes('export VASLE_REPOSITORY=alefvanoon/vasle'));
   assert.ok(
     preview.includes(
@@ -226,7 +244,6 @@ test('README pins the release installer and previews before installation', () =>
         '/install.sh'
     )
   );
-  assert.ok(preview.includes(digest + '  $installer" | sha256sum -c - &&'));
   const command = 'sh "$installer" --version ' + version;
   assert.ok(preview.trim().endsWith(command + ' --dry-run'));
   assert.equal(install.trim(), command);
