@@ -51,6 +51,13 @@ sh "$installer" --version 0.1.0
 
 Review the prompt before confirming. Xray Core is installed automatically from the configured feeds if needed. Vasle waits for you to select a server and connect.
 
+**For v0.1.0**, install the GeoIP database before connecting, even if Xray is already installed. The original package omitted this dependency. Run the command for your package manager.
+
+| Package manager | Command |
+| --- | --- |
+| APK | `apk update && apk add v2ray-geoip` |
+| opkg | `opkg update && opkg install v2ray-geoip` |
+
 ### Development build
 
 To build from source, link `package/luci-app-vasle` into the matching OpenWrt SDK’s `package/` directory and run this from the checkout root.
@@ -63,7 +70,7 @@ Use the resulting package for isolated testing. See the [installation guide](doc
 
 ### Dependencies
 
-Vasle depends on LuCI, rpcd, firewall4/nftables, Xray Core, and the nftables TProxy and FIB kernel modules. The router’s package manager installs these dependencies from compatible configured feeds when they are available.
+Vasle depends on LuCI, rpcd, firewall4/nftables, Xray Core, the GeoIP database (`v2ray-geoip`), and the nftables TProxy and FIB kernel modules. Starting with package revision 0.1.0-r2, the router’s package manager installs all these dependencies from compatible configured feeds when they are available.
 
 ## Usage
 
