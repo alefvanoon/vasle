@@ -224,12 +224,22 @@ test('README checksum matches install.sh at the downloaded Git tag', () => {
   assert.ok(url, 'Expected a pinned installer download');
   const tag = new URL(url[1]).pathname.split('/').at(-2);
   assert.ok(tag && /^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag));
-  const bytes = execFileSync('git', ['show', 'refs/tags/' + tag + ':install.sh'], {
-    cwd: root,
-  });
+  const bytes = execFileSync(
+    'git',
+    ['show', 'refs/tags/' + tag + ':install.sh'],
+    {
+      cwd: root,
+    }
+  );
   const digest = createHash('sha256').update(bytes).digest('hex');
-  const checksum = preview.match(/echo "([a-f0-9]{64})  \$installer" \| sha256sum -c - &&/);
-  assert.equal(checksum?.[1], digest, 'README SHA-256 for ' + tag + ':install.sh');
+  const checksum = preview.match(
+    /echo "([a-f0-9]{64})  \$installer" \| sha256sum -c - &&/
+  );
+  assert.equal(
+    checksum?.[1],
+    digest,
+    'README SHA-256 for ' + tag + ':install.sh'
+  );
 });
 
 test('README pins the release installer and previews before installation', () => {
