@@ -15,7 +15,7 @@ The owner keeps both private keys outside Git under `$XDG_CONFIG_HOME/vasle/rele
 
 Each row of `package/release-targets.txt` identifies an exact OpenWrt version, package manager, minimum free writable KiB and minimum available RAM in KiB. There is one manifest per release and manager. The signing step rejects APKs without `noarch` and IPKs without `Architecture: all`. The router still needs compatible dependency feeds.
 
-The initial **48 MiB writable** budget allows about 31 MiB for the measured x86_64 Xray build, 245 KiB for Vasle and space for dependencies and settings. The **96 MiB available RAM** budget is an estimate allowing for the 12 MiB compressed Xray package, temporary indexes, installation and startup. These are conservative preflight policies, not measured hardware minimums. Check real peak use with representative feeds, DNS and routing rules before claiming support. Already installed dependencies may reduce the actual space needed.
+The installer checks for **33 MiB of free writable storage** (33,792 KiB) and **96 MiB of available RAM** (98,304 KiB). These are provisional thresholds. The measured x86_64 Xray build alone takes about 31 MiB and Vasle takes about 245 KiB. A fresh installation may need more than 33 MiB once GeoIP, other dependencies and settings are included. The RAM estimate covers the compressed Xray package, temporary indexes, installation and startup. Measure peak usage on each target before claiming support.
 
 ## Development builds
 

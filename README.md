@@ -38,7 +38,7 @@ To preview local prerequisites on an isolated OpenWrt guest, copy [install.sh](i
 VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.0 --dry-run
 ```
 
-The preview reports the target, available storage, memory, and manifest URL. It stops before downloading the manifest or checking its resource limits. The provisional thresholds are 48 MiB of writable space and 96 MiB of available RAM.
+The preview reports the target, available storage, memory, and manifest URL. It stops before downloading the manifest or checking its resource limits. Manifests built from this checkout require 33 MiB of free writable space and 96 MiB of available RAM. Published releases use the limits in their own manifests.
 
 ### Install script
 

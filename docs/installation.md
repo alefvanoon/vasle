@@ -16,7 +16,7 @@ The intended post-release path is: install a published compatible release, open 
 
 Verify the installer checksum through a trusted channel. The script pins the SHA-256 digests of the publisher keys. On opkg, usign verifies the signed manifest containing the IPK digest. An optional local `VASLE_USIGN_PUBLIC_KEY` must match the pin. On APK, the installer verifies the package with only the pinned publisher key, then adds a temporary copy of the router’s feed keys for dependency resolution. It does not change the system keyring. APK manifest signatures are supplied for independent verification. The APK installer relies on the native package signature.
 
-Allow at least 48 MiB of free writable storage and 96 MiB of available RAM for the initial preflight policy. See [release assumptions](releasing.md#installer-metadata).
+New manifests require at least 33 MiB of free writable storage and 96 MiB of available RAM. A fresh installation may need more space for Xray, GeoIP and other dependencies. See [release assumptions](releasing.md#installer-metadata).
 
 The version argument omits the tag prefix. The installer converts `--version 0.1.0` to the GitHub release path `releases/download/v0.1.0/`. A router with an older development build labeled `1.0.0-rc.1` may treat this package as a downgrade. Use a clean test system until that migration is verified.
 

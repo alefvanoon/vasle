@@ -75,3 +75,30 @@ ${validation}
     }
   });
 }
+
+test('all release manifests require 33 MiB free storage and 96 MiB available RAM', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'vasle-limits-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const profiles = 'package/release-targets.txt';
+  const targets = readFileSync(profiles, 'utf8')
+    .split('\n')
+    .filter((line) => /^\d/.test(line));
+  assert.ok(targets.length > 0);
+  for (const target of targets) {
+    const [release, manager] = target.split(/\s+/);
+    const pkg = path.join(dir, manager === 'apk' ? 'test.apk' : 'test.ipk');
+    writeFileSync(pkg, 'fixture');
+    const build = spawnSync(
+      'sh',
+      ['tools/release-assets.sh', release, pkg, dir, profiles],
+      {encoding: 'utf8'}
+    );
+    assert.equal(build.status, 0, build.stderr);
+    const manifest = readFileSync(
+      path.join(dir, `vasle-manifest-${manager}-${release}.txt`),
+      'utf8'
+    );
+    assert.match(manifest, /^min_free_kb=33792$/m);
+    assert.match(manifest, /^min_mem_kb=98304$/m);
+  }
+});

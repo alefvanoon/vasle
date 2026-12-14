@@ -1,5 +1,5 @@
 # OpenWrt-release manager min_free_kb min_mem_kb
 # Provisional preflight limits in KiB. See docs/releasing.md for assumptions.
-25.12.6 apk 49152 98304
-24.10.8 opkg 49152 98304
-23.05.6 opkg 49152 98304
+25.12.6 apk 33792 98304
+24.10.8 opkg 33792 98304
+23.05.6 opkg 33792 98304
