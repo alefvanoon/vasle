@@ -425,7 +425,7 @@ test('missing managed Xray readiness fails open without installing interception'
   );
 });
 
-test('valid managed Xray creates LAN-only dual-stack TProxy rules with DNS bypass', (t) => {
+test('LAN DNS enters Xray before the local and private address bypasses by default', (t) => {
   const h = harness(t);
   h.prepareXray();
   const result = h.runHelper('start');
@@ -436,7 +436,12 @@ test('valid managed Xray creates LAN-only dual-stack TProxy rules with DNS bypas
   assert.match(candidate, /iifname "br-lan".*tproxy to :12345.*meta mark/);
   assert.match(candidate, /meta l4proto tcp/);
   assert.match(candidate, /meta l4proto udp/);
-  assert.match(candidate, /meta l4proto \{ tcp, udp \} th dport 53 return/);
+  const dns = candidate.indexOf(
+    'meta l4proto { tcp, udp } th dport 53 tproxy to :12345'
+  );
+  assert.ok(dns >= 0 && dns < candidate.indexOf('fib daddr type local return'));
+  assert.ok(dns < candidate.indexOf('ip daddr'));
+  assert.doesNotMatch(candidate, /th dport 53 return/);
   assert.match(candidate, /fib daddr type local return/);
   assert.match(candidate, /fc00::\/7/);
   assert.match(candidate, /192\.168\.0\.0\/16/);
@@ -446,7 +451,7 @@ test('valid managed Xray creates LAN-only dual-stack TProxy rules with DNS bypas
     fs.readFileSync(path.join(h.root, 'xray.log'), 'utf8'),
     /run -test -c/
   );
-  assert.match(result.stdout, /DNS leak protection is unsupported/);
+  assert.match(result.stdout, /LAN DNS follows normal Xray routing/);
 });
 
 test('persisted route intent lets cleanup remove a route added just before an operation failure', (t) => {
@@ -678,7 +683,15 @@ test('strict DNS and kill switch survive Xray cleanup until explicit release', (
     /th dport 53 return/
   );
   const guard = fs.readFileSync(path.join(h.root, 'guard'), 'utf8');
-  assert.match(guard, /th dport 53 fib daddr type local drop/);
+  assert.match(
+    guard,
+    /priority -151;[\s\S]*th dport 53 meta mark set meta mark & 0xfffffeff/
+  );
+  assert.match(
+    guard,
+    /priority -149;[\s\S]*th dport 53 meta mark & 0x100 != 0x100 drop/
+  );
+  assert.doesNotMatch(guard, /fib daddr type local drop/);
   assert.match(guard, /iifname != "br-lan" return/);
   assert.match(guard, /counter drop/);
   assert.equal(h.runHelper('stop').status, 0);

@@ -26,7 +26,7 @@
 | 25.12.6 | APK | Primary test target. Offline x86-64 VM tests and a separate Filogic ARM64 development build and smoke checks. |
 | 24.10.8 and 23.05.6 | opkg (IPK) | Experimental build definitions only. Unsupported. |
 
-See the [compatibility matrix](docs/compatibility.md) for what each test covered. The `luci-app-vasle` package is architecture-independent, but Xray Core and the TProxy and FIB kernel modules must match the target. Vasle also requires LuCI, rpcd, and firewall4/nftables. See the [package recipe](package/luci-app-vasle/Makefile) for all dependencies.
+See the [compatibility matrix](docs/compatibility.md) for what each test covered. The `luci-app-vasle` package is architecture-independent, but Xray Core and the TProxy and FIB kernel modules must match the target. Vasle also requires LuCI, rpcd, firewall4/nftables and the GeoIP database. Package revision 0.1.0-r2 adds `v2ray-geoip` as a dependency. See the [package recipe](package/luci-app-vasle/Makefile) for all dependencies.
 
 ## Install
 
@@ -63,6 +63,13 @@ Only after the checksum and preview succeed, run the following in the same shell
 sh "$installer" --version 0.1.0
 ```
 
+**For v0.1.0**, install the GeoIP database before connecting, even if Xray is already installed. The original package omitted this dependency. Run the command for your package manager.
+
+| Package manager | Command |
+| --- | --- |
+| APK | `apk update && apk add v2ray-geoip` |
+| opkg | `opkg update && opkg install v2ray-geoip` |
+
 </details>
 
 ### Development build
@@ -85,9 +92,14 @@ make package OPENWRT_BUILDROOT="$SDK"
 
 ### Routing and DNS defaults
 
-Router-originated traffic and DNS on port 53 bypass Xray by default. **Settings → Router traffic** lets you opt in to routing eligible router TCP and UDP traffic.
+Router-originated traffic bypasses Xray by default. **Settings → Router traffic** lets you opt in to routing eligible router TCP and UDP traffic.
 
-While disconnected, open **Settings → LAN protection and recovery** for strict LAN DNS, the session kill switch, and monitoring. **Configure public DNS addresses on clients before enabling strict LAN DNS.** It blocks queries to the router and private resolvers, which can break local name resolution. Read the [networking guide](docs/networking.md) before relying on these settings.
+While disconnected, open **Settings → LAN protection and recovery** for strict LAN DNS, the session kill switch, and monitoring. In this checkout, LAN DNS on TCP and UDP port 53 enters Xray in both modes.
+
+- **Strict DNS off** lets public DNS follow normal routing. Queries to private resolver addresses, including most routers, go to 1.1.1.1 through the proxy.
+- **Strict DNS on** sends all intercepted queries to 1.1.1.1 through Xray and blocks direct fallback.
+
+Local names may stop resolving in either mode. The **original v0.1.0 release** bypasses DNS by default and blocks queries to the router and private resolvers in strict mode. Read the [networking guide](docs/networking.md) before relying on these settings.
 
 ### Tunnel counters
 

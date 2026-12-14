@@ -11,7 +11,7 @@ endif
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vasle
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=Vasle contributors
 PKG_SKIP_DOWNLOAD:=1
@@ -25,7 +25,7 @@ define Package/luci-app-vasle
 	SUBMENU:=3. Applications
 	TITLE:=Vasle Xray VPN Manager
 	USERID:=:vasle-xray
-	DEPENDS:=+luci-base +rpcd-mod-luci +firewall4 +nftables +ip-full +jsonfilter +curl +coreutils-stat +xray-core +kmod-nft-tproxy +kmod-nft-fib
+	DEPENDS:=+luci-base +rpcd-mod-luci +firewall4 +nftables +ip-full +jsonfilter +curl +coreutils-stat +xray-core +v2ray-geoip +kmod-nft-tproxy +kmod-nft-fib
 endef
 
 define Package/luci-app-vasle/description

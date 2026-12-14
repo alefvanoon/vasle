@@ -24,7 +24,6 @@ test('standard LuCI package uses the Vasle name and installs every listed runtim
   assert.match(recipe, /\/usr\/libexec\/vasle\/xray-run/);
   assert.match(recipe, /\/etc\/init\.d\/vasle-xray/);
   assert.match(recipe, /\/usr\/share\/vasle\/VERSION/);
-  assert.match(recipe, /\+xray-core/);
   assert.match(recipe, /\+kmod-nft-tproxy/);
   assert.match(recipe, /\+kmod-nft-fib/);
 
@@ -35,6 +34,15 @@ test('standard LuCI package uses the Vasle name and installs every listed runtim
       `missing package source ${source}`
     );
   }
+});
+
+test('Vasle requires GeoIP even when Xray Core is already installed', () => {
+  const dependencies = recipe.match(/^\s*DEPENDS:=(.+)$/m)?.[1].split(/\s+/);
+  assert.ok(dependencies?.includes('+xray-core'));
+  assert.ok(
+    dependencies?.includes('+v2ray-geoip'),
+    'geoip:private requires geoip.dat'
+  );
 });
 
 test('rpcd Ucode plugin avoids unsupported non-capturing regex groups', () => {

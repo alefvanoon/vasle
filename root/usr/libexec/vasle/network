@@ -423,12 +423,17 @@ create table inet vasle_guard {
 	comment "vasle-guard-v1"
 EOF_GUARD
 	if [ "$STRICT_DNS" = 1 ]; then
+		# Only trust a mark set by the TProxy rule between these two hooks.
+		dns_mark=$(mark_hex "$MARK")
+		dns_mask=$(printf '0x%08x' "$((4294967295 ^ MARK))")
 		cat <<EOF_DNS
-	chain local_dns {
+	chain clear_dns_mark {
 		type filter hook prerouting priority -151; policy accept;
-		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 fib daddr type local drop
-		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 ip daddr $BYPASS_IPV4 drop
-		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 ip6 daddr $BYPASS_IPV6 drop
+		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 meta mark set meta mark & $dns_mask
+	}
+	chain local_dns {
+		type filter hook prerouting priority -149; policy accept;
+		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 meta mark & $dns_mark != $dns_mark drop
 	}
 EOF_DNS
 	fi
@@ -501,16 +506,15 @@ write_nft_rules() {
 	fi
 	mark=$(mark_hex "$MARK")
 	router_output=$(router_output_rules) && router_prerouting=$(router_prerouting_rules) || return 1
-	dns_rule="iifname \"$LAN_IF\" meta l4proto { tcp, udp } th dport 53 return"
-	[ "$STRICT_DNS" != 1 ] || dns_rule=
+
 	if ! cat >>"$NFT_FILE" <<EOF
 table inet vasle {
 	comment "vasle-managed-v1"
 	chain prerouting {
 		type filter hook prerouting priority mangle; policy accept;
 $router_prerouting
+		iifname "$LAN_IF" meta l4proto { tcp, udp } th dport 53 tproxy to :$NFT_PORT meta mark set (meta mark | $mark) accept
 		iifname "$LAN_IF" fib daddr type local return
-		$dns_rule
 		iifname "$LAN_IF" ip daddr $BYPASS_IPV4 return
 		iifname "$LAN_IF" ip6 daddr $BYPASS_IPV6 return
 		iifname "$LAN_IF" meta l4proto tcp tproxy to :$NFT_PORT meta mark set (meta mark | $mark) accept
@@ -744,9 +748,9 @@ start_network() {
 	rm -f "$NFT_FILE"
 	NFT_FILE=
 	if [ "$STRICT_DNS" = 1 ]; then
-		say "LAN public DNS interception is active"
+		say "Strict LAN DNS is active through Xray"
 	else
-		say "TCP/UDP port 53 bypasses interception and DNS leak protection is unsupported"
+		say "LAN DNS follows normal Xray routing"
 	fi
 	return 0
 }

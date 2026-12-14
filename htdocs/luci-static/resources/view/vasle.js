@@ -244,9 +244,8 @@ const persian = {
     'Only one provider is active at a time. Selecting a provider changes the router’s LAN routing.': 'در هر زمان فقط یک سرویس‌دهنده فعال است. انتخاب سرویس‌دهنده مسیریابی شبکه محلی روتر را تغییر می‌دهد.',
     'Disconnect before changing these settings. Protection starts when Vasle activates routing and ends on explicit disconnect.': 'پیش از تغییر این تنظیمات اتصال را قطع کنید. محافظت با فعال شدن مسیریابی وصله آغاز می‌شود و با قطع دستی اتصال پایان می‌یابد.',
     'Blocks direct forwarding to public addresses from the configured LAN, including during Xray failures. Router traffic, private destinations and traffic before activation are outside its scope.': 'ارسال مستقیم از شبکه محلی تعیین‌شده به نشانی‌های عمومی را حتی هنگام خرابی Xray مسدود می‌کند. ترافیک خود روتر، مقصدهای خصوصی و ترافیک پیش از فعال‌سازی مشمول این محدودیت نیستند.',
-    'Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.': 'ابتدا روی دستگاه‌های شبکه، DNS عمومی تنظیم کنید. ترافیک TCP و UDP درگاه ۵۳ از Xray می‌گذرد. درخواست‌های ارسالی به روتر و DNS خصوصی مسدود می‌شوند. ممکن است نام‌های محلی دیگر کار نکنند.',
+    'Off: public DNS follows normal routing. Private DNS destinations, including most routers, use 1.1.1.1 through the proxy. On: Xray uses 1.1.1.1 through the proxy for all LAN DNS on port 53 and blocks fallback. Local names may stop resolving in either mode.': 'خاموش: درخواست‌های DNS عمومی از مسیریابی عادی پیروی می‌کنند. درخواست‌های DNS به مقصد خصوصی، از جمله بیشتر روترها، از طریق پراکسی به 1.1.1.1 می‌روند. روشن: Xray همه درخواست‌های DNS شبکه محلی روی درگاه ۵۳ را از طریق پراکسی به 1.1.1.1 می‌فرستد و مسیر مستقیم را می‌بندد. در هر دو حالت ممکن است نام‌های محلی پیدا نشوند.',
     'Checks up to two HTTPS destinations through the proxy every minute. After three failed rounds Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.': 'هر دقیقه حداکثر دو مقصد HTTPS از طریق پراکسی بررسی می‌شوند. پس از سه دور ناموفق، وصله سرور جایگزین را امتحان می‌کند یا Xray را دوباره راه می‌اندازد. فاصله تلاش‌های بازیابی پنج دقیقه است.',
-    'Clients using the router for DNS will lose name resolution. Have you configured public DNS on your clients?': 'دستگاه‌هایی که از DNS روتر استفاده می‌کنند دیگر نمی‌توانند نام‌ها را پیدا کنند. آیا DNS عمومی روی دستگاه‌ها تنظیم شده است؟',
     'Protection settings saved': 'تنظیمات محافظت ذخیره شد',
     'Change while disconnected. On the next connection, local processes can read Xray statistics on 127.0.0.1:19095. Counters reset when Xray restarts.': 'هنگام قطع اتصال تغییر دهید. در اتصال بعدی فرایندهای محلی می‌توانند آمار Xray را از 127.0.0.1:19095 بخوانند. با راه‌اندازی مجدد Xray شمارنده‌ها صفر می‌شوند.',
     'Tunnel counter setting saved': 'تنظیم شمارنده تونل ذخیره شد',
@@ -1714,15 +1713,11 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                     field('LAN kill switch', killSwitch),
                     text('p', translate('Blocks direct forwarding to public addresses from the configured LAN, including during Xray failures. Router traffic, private destinations and traffic before activation are outside its scope.'), 'vpn-muted'),
                     field('Strict LAN DNS', strictDns),
-                    text('p', translate('Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.'), 'vpn-muted'),
+                    text('p', translate('Off: public DNS follows normal routing. Private DNS destinations, including most routers, use 1.1.1.1 through the proxy. On: Xray uses 1.1.1.1 through the proxy for all LAN DNS on port 53 and blocks fallback. Local names may stop resolving in either mode.'), 'vpn-muted'),
                     field('Monitor Xray and recover', monitor),
                     text('p', translate('Checks up to two HTTPS destinations through the proxy every minute. After three failed rounds Vasle tries the fallback or restarts Xray. Recovery attempts are five minutes apart.'), 'vpn-muted'),
                     field('Fallback server', fallback),
                     button('Save protection settings', () => {
-                        if (strictDns.value === '1' &&
-                            !s.strict_dns &&
-                            !confirm(translate('Clients using the router for DNS will lose name resolution. Have you configured public DNS on your clients?')))
-                            return;
                         void self.perform(api.setProtection(strictDns.value === '1', killSwitch.value === '1', monitor.value === '1', fallback.value), translate('Protection settings saved'));
                     }),
                 ]),

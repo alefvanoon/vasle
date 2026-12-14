@@ -1,6 +1,14 @@
 # Vasle development progress
 
-Updated: 2026-12-13
+Updated: 2026-12-14
+
+## LAN DNS
+
+Both modes intercept LAN port 53 before local exemptions. Normal mode uses ordinary Xray routing for public resolvers and relays private destinations through the proxy to 1.1.1.1. Strict mode uses Xray DNS through the proxy and blocks fallback. See docs/networking.md for scope and local-name limitations.
+
+`make check` passed 141 host tests plus syntax and frontend checks. With UCODE set to the CI-pinned host interpreter, `sh tests/health-runtime.sh`, `sh tests/xray-protection.sh` and `sh tests/lan-dns.sh` passed. The latter used isolated Linux namespaces, Xray 25.12.8 with a synthetic proxy outbound, dnsmasq, test CIDRs and real nftables. Both modes passed IPv4/IPv6 TCP/UDP A and TXT queries with the kill switch, including strict fallback blocking and explicit release. OpenWrt, a remote VPN exit and the reported v0.1.0 guard release error remain unverified.
+
+## Earlier verification
 
 The offline OpenWrt 25.12.6 guest rejected a changed APK key, upgraded a signed fixture, rolled it back through the package handler and preserved the test setting. The handler test stubbed service-state inputs and bypassed rpcd transport. The fixture used disposable keys. Real authorization, publisher releases, IPK and interrupted transactions remain unverified.
 
@@ -20,7 +28,7 @@ Host checks cover the refresh worker with simulated storage and RPC, selection p
 
 Vasle is an engineering prerelease, not production-ready. The source now uses the Vasle LuCI view/menu, `luci.vasle` RPC object, `/etc/config/vasle`, `/etc/vasle/`, `luci-app-vasle`, and `vasle` CLI. The selected-server path generates and validates a Vasle-owned Xray configuration, starts a procd-supervised runner, and activates the namespaced firewall4/nftables and policy-routing helper. Host mocks cover the runner, helper, migration, cron reconciliation, and core existing subscription/UI behavior. Network status now checks ownership and Xray readiness; stop/restart paths verify cleanup before stopping Xray, and the init wrapper refuses procd removal if cleanup fails.
 
-The root installer and standard OpenWrt package recipe are present but no release source, owner, signing key, complete OpenWrt runtime, or physical integration test has been verified. A local OpenWrt 25.12.6 Filogic SDK build produces a Vasle APK for `aarch64_cortex-a53`; Vasle itself is not installed on the router, and its package trust is not provisioned there. In-app Vasle/Xray software updates, validated restore/repair, persistent async jobs, and a tested rollback system are not implemented. Backup restore remains disabled because BusyBox tar normalizes hostile archive paths before a shell whitelist can validate their original names. LAN port 53 bypasses interception by default. Optional strict DNS and the LAN kill switch require client-path verification. By explicit user request, the official OpenWrt `xray-core` package was installed on the router through a signed local APK repository. Xray was verified by `xray version`, remains disabled and stopped, and the router's default IPv4 route remained present. Vasle, traffic interception, DNS, firewall, and routing configuration were not changed. No remote or public release actions were performed.
+The root installer and standard OpenWrt package recipe are present but no release source, owner, signing key, complete OpenWrt runtime, or physical integration test has been verified. A local OpenWrt 25.12.6 Filogic SDK build produces a Vasle APK for `aarch64_cortex-a53`; Vasle itself is not installed on the router, and its package trust is not provisioned there. In-app Vasle/Xray software updates, validated restore/repair, persistent async jobs, and a tested rollback system are not implemented. Backup restore remains disabled because BusyBox tar normalizes hostile archive paths before a shell whitelist can validate their original names. LAN port 53 enters Xray in both modes. OpenWrt client-path verification remains pending. By explicit user request, the official OpenWrt `xray-core` package was installed on the router through a signed local APK repository. Xray was verified by `xray version`, remains disabled and stopped, and the router's default IPv4 route remained present. Vasle, traffic interception, DNS, firewall, and routing configuration were not changed. No remote or public release actions were performed.
 
 ## Privacy and release blockers
 

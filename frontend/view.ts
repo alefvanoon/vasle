@@ -1235,7 +1235,7 @@ export function createView({
           text(
             'p',
             translate(
-              'Configure public DNS addresses on clients first. TCP and UDP port 53 go through Xray. Queries to the router and private resolvers are blocked. Local names may stop resolving.'
+              'Off: public DNS follows normal routing. Private DNS destinations, including most routers, use 1.1.1.1 through the proxy. On: Xray uses 1.1.1.1 through the proxy for all LAN DNS on port 53 and blocks fallback. Local names may stop resolving in either mode.'
             ),
             'vpn-muted'
           ),
@@ -1249,16 +1249,6 @@ export function createView({
           ),
           field('Fallback server', fallback),
           button('Save protection settings', () => {
-            if (
-              strictDns.value === '1' &&
-              !s.strict_dns &&
-              !confirm(
-                translate(
-                  'Clients using the router for DNS will lose name resolution. Have you configured public DNS on your clients?'
-                )
-              )
-            )
-              return;
             void self.perform(
               api.setProtection(
                 strictDns.value === '1',

@@ -564,7 +564,7 @@ function parseRoutingDomains(value) {
 }
 
 function validRouteTarget(config, tag) {
-	if (type(tag) != 'string' || !match(tag, /^[A-Za-z0-9._-]{1,64}$/))
+	if (tag == 'vasle-dns' || type(tag) != 'string' || !match(tag, /^[A-Za-z0-9._-]{1,64}$/))
 		return false;
 	for (let outbound in config.outbounds)
 		if (outbound.tag == tag)
@@ -672,7 +672,7 @@ function xrayDnsServers(options) {
 }
 
 function protectedRoutingRule(rule) {
-	if (rule.outboundTag == 'dns-out')
+	if (rule.outboundTag in [ 'dns-out', 'vasle-dns' ] || (type(rule.inboundTag) == 'array' && rule.inboundTag[0] == 'vasle-dns-upstream'))
 		return true;
 	if ((rule.network == 'udp' || rule.network == 'tcp,udp') && (rule.port == 53 || rule.port == '53'))
 		return true;
@@ -699,8 +699,13 @@ function protectionRules(cfg) {
 	let rules = [];
 	if (cfg.monitor)
 		push(rules, { type: 'field', inboundTag: [ 'vasle-health', 'vasle-health-secondary' ], outboundTag: 'proxy' });
-	if (cfg.strict_dns)
-		push(rules, { type: 'field', inboundTag: [ 'vasle-transparent' ], network: 'tcp,udp', port: '53', outboundTag: 'proxy' });
+	if (cfg.strict_dns) {
+		push(rules, { type: 'field', inboundTag: [ 'vasle-transparent' ], network: 'tcp,udp', port: '53', outboundTag: 'vasle-dns' });
+		push(rules, { type: 'field', inboundTag: [ 'vasle-dns-upstream' ], outboundTag: 'proxy' });
+	}
+	else {
+		push(rules, { type: 'field', inboundTag: [ 'vasle-transparent' ], network: 'tcp,udp', port: '53', ip: [ 'geoip:private' ], outboundTag: 'vasle-dns' });
+	}
 	return rules;
 }
 
@@ -736,13 +741,36 @@ function applyProtection(candidate) {
 				settings: { address: target.host, port: 443, network: 'tcp' }
 			});
 	candidate.inbounds = inbounds;
+	// applyXrayOptions rebuilds the saved DNS baseline before each activation.
+	let resolver = '1.1.1.1';
+	candidate.outbounds = filter(candidate.outbounds || [], o => o.tag != 'vasle-dns');
+	if (cfg.strict_dns) {
+		// Avoid system and +local resolvers. Route Xray lookups through the
+		// tagged rule and chain other record types through the same proxy.
+		candidate.dns = { tag: 'vasle-dns-upstream', servers: [ resolver ] };
+		push(candidate.outbounds, {
+			tag: 'vasle-dns', protocol: 'dns',
+			settings: { address: resolver, port: 53, nonIPQuery: 'skip' },
+			proxySettings: { tag: 'proxy' }
+		});
+	}
+	else {
+		// A private destination such as the DHCP router cannot be reached at
+		// the exit. Relay the original DNS message without resolving it here.
+		push(candidate.outbounds, {
+			tag: 'vasle-dns', protocol: 'freedom',
+			settings: { redirect: `${resolver}:53` },
+			proxySettings: { tag: 'proxy' }
+		});
+	}
 	let reserved = protectionRules({ monitor: true, strict_dns: true });
+	push(reserved, protectionRules({ strict_dns: false })[0]);
+	push(reserved, { type: 'field', inboundTag: [ 'vasle-transparent' ], network: 'tcp,udp', port: '53', outboundTag: 'proxy' });
+	push(reserved, { type: 'field', inboundTag: [ 'vasle-health' ], outboundTag: 'proxy' });
+	let managed = map(reserved, r => sprintf('%J', r));
 	let rules = protectionRules(cfg);
 	for (let rule in candidate.routing?.rules || []) {
-		let encoded = sprintf('%J', rule);
-		if (encoded == sprintf('%J', { type: 'field', inboundTag: [ 'vasle-health' ], outboundTag: 'proxy' }))
-			continue;
-		if (encoded != sprintf('%J', reserved[0]) && encoded != sprintf('%J', reserved[1]))
+		if (!(sprintf('%J', rule) in managed))
 			push(rules, rule);
 	}
 	candidate.routing = candidate.routing || {};
@@ -790,7 +818,7 @@ function outboundTags(config) {
 	let tags = [], seen = {};
 	for (let outbound in config.outbounds || []) {
 		let tag = outbound.tag;
-		if (type(tag) == 'string' && match(tag, /^[A-Za-z0-9._-]{1,64}$/) && !exists(seen, tag)) {
+		if (tag != 'vasle-dns' && type(tag) == 'string' && match(tag, /^[A-Za-z0-9._-]{1,64}$/) && !exists(seen, tag)) {
 			seen[tag] = true;
 			push(tags, tag);
 		}
