@@ -1092,7 +1092,8 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                 'Logs & Diagnostics',
             ];
             this.statusBadge = text('span', this.statusWarning || providerLabel(this.status), 'vpn-provider-pill');
-            const heading = node('header', { class: 'vpn-header' }, [
+            // LuCI themes apply navigation bar styles to every header element.
+            const heading = node('div', { class: 'vpn-header' }, [
                 node('div', {}, [
                     text('h2', 'Vasle'),
                     text('p', translate('Manage the router’s VPN providers and Xray servers'), 'vpn-muted'),
