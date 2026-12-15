@@ -236,7 +236,7 @@ test('reload resumes the current job and cancels only its token', async () => {
   assert.equal(reloads, 1);
 });
 
-test('filtered ping only visits matching favorites in the selected subscription', async () => {
+test('filtered Real Delay only visits matching favorites in the selected subscription', async () => {
   const instance = newView();
   instance.renderManualServerCard = () => element('div', {}, []);
   instance.serverFilters = {
@@ -269,12 +269,12 @@ test('filtered ping only visits matching favorites in the selected subscription'
   });
   const panel = instance.renderServers();
   const ping = find(panel, (item) =>
-    item.children.includes('Ping visible servers')
+    item.children.includes('Test visible servers')
   );
   assert.ok(ping?.attrs.click);
   const start = calls.length;
   await ping.attrs.click();
-  assert.equal(notice?.children[0], '1 of 1 latency tests failed');
+  assert.equal(notice?.children[0], 'Busy');
   assert.deepEqual(
     calls
       .slice(start)

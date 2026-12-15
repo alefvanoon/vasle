@@ -454,7 +454,7 @@ export function createView({
           s.public_ip || translate('Opt in from Settings')
         ),
         this.statCard(
-          'Server latency',
+          'Real Delay',
           selected.latency != null
             ? selected.latency + ' ms'
             : translate('Not tested')
@@ -749,7 +749,7 @@ export function createView({
       const sort = select(
         [
           ['name', translate('Name')],
-          ['latency', translate('Latency')],
+          ['latency', translate('Real Delay')],
           ['protocol', translate('Protocol')],
         ],
         filters.sort,
@@ -801,12 +801,7 @@ export function createView({
                   'aria-pressed': String(!!server.favorite),
                 }
               ),
-              button('Test', () => {
-                void self.perform(
-                  api.testLatency(server.id),
-                  translate('Latency test finished')
-                );
-              }),
+              button('Test', () => testServers(self, [server], false)),
             ]),
           ]);
         });
@@ -822,7 +817,7 @@ export function createView({
                 'Protocol',
                 'Subscription',
                 translate('Transport / security'),
-                translate('Latency'),
+                translate('Real Delay'),
                 'Availability',
                 'Actions',
               ].map((h) => {
@@ -855,10 +850,10 @@ export function createView({
       sort.addEventListener('change', update);
       subscription.addEventListener('change', update);
       favorites.addEventListener('change', update);
-      const testAll = button('Ping visible servers', () =>
+      const testAll = button('Test visible servers', () =>
         testServers(self, visible(), false)
       );
-      const fastest = button('Connect lowest ping in view', () =>
+      const fastest = button('Connect to fastest visible server', () =>
         testServers(self, visible(), true)
       );
       return node('main', {class: 'vpn-content'}, [

@@ -30,7 +30,7 @@ if [ -f "$CRON" ]; then
 			pending = ""
 			pending_marker = ""
 		}
-		if ($0 ~ /# vasle app update$/ && $0 ~ /[/]usr[/]bin[/]vasle scheduled-update /) next
+		if ($0 ~ /# vasle app update$/ && index($0, "/usr/bin/vasle scheduled-update ")) next
 		if ($0 ~ /# vasle tunnel health$/ && $0 ~ /luci[.]vasle healthCheck /) next
 		if (is_refresh($0, "vasle") && $0 ~ /# vasle subscription refresh$/) next
 		if (is_refresh($0, "vpn_manager") && $0 ~ /# vpn-manager subscription refresh$/) next

@@ -86,6 +86,17 @@ stop() {
 			logger -t vasle-xray "owned network rules are off, but procd could not stop Xray"
 			return 1
 		fi
+		# procd acknowledges the request before the runner finishes its
+		# network cleanup. Never let a reconnect reuse the old readiness.
+		local remaining=10
+		while [ -e "$READY_FILE" ]; do
+			if [ "$remaining" -eq 0 ]; then
+				logger -t vasle-xray "timed out waiting for Xray runner cleanup"
+				return 1
+			fi
+			sleep 1
+			remaining=$((remaining - 1))
+		done
 	else
 		rm -f "$READY_FILE"
 	fi

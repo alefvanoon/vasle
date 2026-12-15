@@ -22,7 +22,7 @@ make -C "$work"
 tar -cf "$work/source.tar" tests/fixtures/openwrt-service.sh tests/health-runtime.sh tests/operation-runtime.sh root/etc/init.d/vasle \
 	root/usr/share/rpcd/ucode/luci.vasle.uc root/etc/init.d/vasle-xray root/etc/config/vasle root/usr/libexec/vasle/network \
 	-C "$work" postinst prerm \
-	-C "$packages" coreutils-9.9-r2.apk coreutils-stat-9.9-r2.apk packages.adb xray-core-26.11.9-r1.apk
+	-C "$packages" coreutils-9.9-r2.apk coreutils-stat-9.9-r2.apk packages.adb xray-core-26.11.9-r2.apk
 
 if [ -n "${3:-}" ]; then
 	sh tools/fixture-apk.sh "$work" "$(realpath "$3")"

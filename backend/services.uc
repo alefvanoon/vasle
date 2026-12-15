@@ -1,3 +1,42 @@
+function waitManagedXray() {
+	for (let attempt = 0; attempt < 8; attempt++) {
+		if (serviceRunning('vasle-xray'))
+			return true;
+		system('/bin/sleep 1');
+	}
+	return false;
+}
+
+// The procd runner starts routing after publishing xray.ready. Starting the
+// network helper again here races the runner for its exclusive lock.
+function waitForRouting() {
+	for (let attempt = 0; attempt < 12; attempt++) {
+		if (transparentState().active)
+			return true;
+		system('/bin/sleep 1');
+	}
+	return false;
+}
+
+function removeNetworkInterception() {
+	let result = system('/usr/libexec/vasle/network stop >/dev/null 2>&1');
+	let state = transparentState();
+	if (result != 0 || state.state != 'inactive')
+		return { error: `Vasle network cleanup could not be verified (status: ${state.state}); managed Xray remains unchanged` };
+	return { result: true };
+}
+
+function stopTransparentProxy() {
+	if (!setSetting('enabled', '0'))
+		return { error: 'Could not disable Vasle network activation; managed Xray remains unchanged' };
+	let removed = removeNetworkInterception();
+	if (removed.error)
+		return removed;
+	if (init_action('vasle-xray', 'stop') != 0)
+		return { error: 'Network rules are off, but managed Xray could not be stopped' };
+	return { result: true };
+}
+
 function runXrayProxy() {
 	if (xrayConfig() == null)
 		return { error: 'Select a server and create a valid Vasle Xray configuration first' };
@@ -14,7 +53,7 @@ function runXrayProxy() {
 			return { error: 'Managed Xray failed validation; interception is verified off, but Xray could not be stopped' };
 		return { error: 'Managed Xray failed validation or did not become ready' };
 	}
-	if (init_action('vasle', 'start') != 0 || !transparentState().active) {
+	if (!waitForRouting()) {
 		let disabled = setSetting('enabled', '0');
 		let removed = removeNetworkInterception();
 		if (removed.error)
@@ -56,25 +95,6 @@ function syncBootProvider(provider, requested) {
 			restored = false;
 	}
 	return { error: restored ? failure : failure + '; startup recovery incomplete, check service settings' };
-}
-
-function removeNetworkInterception() {
-	let result = system('/usr/libexec/vasle/network stop >/dev/null 2>&1');
-	let state = transparentState();
-	if (result != 0 || state.state != 'inactive')
-		return { error: `Vasle network cleanup could not be verified (status: ${state.state}); managed Xray remains unchanged` };
-	return { result: true };
-}
-
-function stopTransparentProxy() {
-	if (!setSetting('enabled', '0'))
-		return { error: 'Could not disable Vasle network activation; managed Xray remains unchanged' };
-	let removed = removeNetworkInterception();
-	if (removed.error)
-		return removed;
-	if (init_action('vasle-xray', 'stop') != 0)
-		return { error: 'Network rules are off, but managed Xray could not be stopped' };
-	return { result: true };
 }
 
 function releaseProtection() {

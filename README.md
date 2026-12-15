@@ -12,12 +12,20 @@
 
 ## Features
 
-- **Servers** — Add profiles manually or import a subscription. Filter by subscription, favorite, or transport and test latency for the visible servers.
+- **Servers** — Add profiles manually or import a subscription. Filter by subscription, favorite, or transport and measure Real Delay for one profile or all visible profiles.
 - **Subscriptions** — Schedule refreshes or run them on demand. Reopen LuCI to follow progress. Cancelling keeps imports that already finished.
 - **Routing** — Manage TCP and UDP traffic for one LAN. Vasle validates its Xray configuration before activation and manages its own service, nftables rules, and policy routes.
 - **Recovery** — Opt into health checks, automatic restart, and a fallback server you choose.
 - **Traffic counters** — Compare interface-wide WAN totals with optional Xray upload and download counters.
 - **Language** — Use LuCI translations with a built-in Persian fallback and English for untranslated labels.
+
+## Real Delay
+
+On **Servers**, choose **Test** for one profile or **Test visible servers** for the filtered list. **Connect to fastest visible server** runs fresh tests and selects the lowest successful time. Ordinary tests leave the active profile unchanged.
+
+Vasle starts a temporary Xray process for each profile, one at a time. The value in milliseconds covers a fresh HTTPS request through that profile to `https://connectivitycheck.gstatic.com/generate_204`, including the proxy and TLS handshakes. It excludes server address lookup and Xray startup. Only HTTP 204 within four seconds counts as success. A blocked test endpoint can make a working profile appear unavailable.
+
+Tests require loopback port 19096. You can keep the VPN connected even when Vasle proxies router traffic. The temporary Xray uses the existing `vasle-xray` group exemption. If Vasle cannot verify isolation, the test stops without switching profiles. Older ICMP measurements are discarded.
 
 ## Compatibility
 

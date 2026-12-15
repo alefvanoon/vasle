@@ -200,7 +200,8 @@ lock_acquire() {
 	safe_dir "$RUN_DIR" || return 1
 	attempt=0
 	lock_limit=4
-	if [ "$1" = stop ]; then lock_limit=11; fi
+	# Explicit release can race the runner's final stop after procd_kill.
+	case "$1" in stop|release) lock_limit=11 ;; esac
 	while [ "$attempt" -lt "$lock_limit" ]; do
 		if mkdir "$LOCK_DIR" 2>/dev/null; then
 			LOCK_HELD=2
@@ -238,7 +239,7 @@ lock_acquire() {
 				lock_cmdline=$(tr '\000' ' ' <"$PROC_DIR/$lock_pid/cmdline" 2>/dev/null) || lock_cmdline=
 				case "$lock_cmdline" in
 					*"$0"*)
-						if [ "$1" = stop ] && [ "$attempt" -lt 10 ]; then
+						if [ "$lock_limit" = 11 ] && [ "$attempt" -lt 10 ]; then
 							attempt=$((attempt + 1))
 							sleep 1
 							continue

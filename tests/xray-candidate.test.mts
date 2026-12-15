@@ -60,18 +60,14 @@ test('rollback verifies file, readiness and routing before claiming success', ()
       "init_action('vasle-xray', 'restart') != 0 || !waitManagedXray()"
     )
   );
-  assert.ok(
-    restore.includes(
-      "init_action('vasle', 'start') != 0 || !transparentState().active"
-    )
-  );
+  assert.ok(restore.includes('routing && !waitForRouting()'));
   assert.ok(source.includes('if (recovery.error)'));
 });
 
 test('selection changes only after validating the old readiness and new candidate', () => {
   const stage = source.slice(
     source.indexOf('function applyCandidate('),
-    source.indexOf('function waitManagedXray(')
+    source.indexOf('function applyOutbound(')
   );
   const change = stage.indexOf('selection.data.selected_server = selection.id');
   assert.ok(change > stage.indexOf('transparentState()'));
@@ -87,4 +83,19 @@ test('selection changes only after validating the old readiness and new candidat
     source.indexOf('function addManualServer(')
   );
   assert.ok(!select.includes('saveJson'));
+});
+
+test('strict Ucode resolves service helpers before candidate activation and recovery', () => {
+  for (const helper of [
+    'waitManagedXray',
+    'waitForRouting',
+    'removeNetworkInterception',
+    'stopTransparentProxy',
+  ]) {
+    assert.equal(
+      source.indexOf(helper + '('),
+      source.indexOf('function ' + helper + '(') + 'function '.length,
+      helper
+    );
+  }
 });

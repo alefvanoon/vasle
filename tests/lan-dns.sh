@@ -3,7 +3,7 @@
 set -eu
 if [ "${1:-}" != isolated ]; then
 	for mode in 0 1; do
-		unshare -Urn sh "$0" isolated "$mode"
+		unshare -Urn --map-auto sh "$0" isolated "$mode"
 	done
 	exit 0
 fi
@@ -62,7 +62,9 @@ print(sprintf('%J',candidate));
 UC
 } | "${UCODE:-ucode}" - >"$work/config.json"
 resolver() {
-	exec dnsmasq -d -C /dev/null --pid-file= -R -h --port="$1" \
+	# Debug mode serializes TCP sessions, delaying a second query until
+	# the previous proxy connection closes. Keep normal worker behavior.
+	exec dnsmasq -k -u nobody --log-facility=- -C /dev/null --pid-file= -R -h --port="$1" \
 		--address="/demo.test/$2" --txt-record="demo.test,$3"
 }
 resolver 53 192.0.2.2 local >"$work/local" 2>&1 & local_dns=$!

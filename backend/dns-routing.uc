@@ -257,7 +257,7 @@ function applyProtection(candidate) {
 		push(candidate.outbounds, {
 			tag: 'vasle-dns', protocol: 'dns',
 			settings: { address: resolver, port: 53, nonIPQuery: 'skip' },
-			proxySettings: { tag: 'proxy' }
+			streamSettings: { sockopt: { dialerProxy: 'proxy' } }
 		});
 	}
 	else {
@@ -266,7 +266,7 @@ function applyProtection(candidate) {
 		push(candidate.outbounds, {
 			tag: 'vasle-dns', protocol: 'freedom',
 			settings: { redirect: `${resolver}:53` },
-			proxySettings: { tag: 'proxy' }
+			streamSettings: { sockopt: { dialerProxy: 'proxy' } }
 		});
 	}
 	let reserved = protectionRules({ monitor: true, strict_dns: true });

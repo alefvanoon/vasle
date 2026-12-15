@@ -1,7 +1,7 @@
 function outboundFor(server) {
 	let endpoint = resolveServerAddress(server.address);
 	if (!endpoint)
-		return { error: 'Could not resolve the Xray server hostname using the router WAN DNS' };
+		return { error: 'Could not resolve the Xray server hostname using WAN or router DNS' };
 
 	let user;
 	if (server.protocol == 'vless') {
@@ -127,7 +127,7 @@ function restoreCandidate(previous, backup, routing) {
 		return { error: 'Configuration recovery failed; inspect the last-good backup before reconnecting' };
 	if (init_action('vasle-xray', 'restart') != 0 || !waitManagedXray())
 		return { error: 'Previous configuration recovered, but Xray readiness could not be verified' };
-	if (routing && (init_action('vasle', 'start') != 0 || !transparentState().active))
+	if (routing && !waitForRouting())
 		return { error: 'Previous configuration recovered, but traffic interception could not be verified' };
 	return { result: true };
 }
@@ -182,7 +182,7 @@ function applyCandidate(candidate, forceRestart, selection) {
 	}
 	if (!failure && shouldRestart && (init_action('vasle-xray', 'restart') != 0 || !waitManagedXray()))
 		failure = 'Xray failed to restart';
-	else if (!failure && networkState.active && shouldRestart && (init_action('vasle', 'start') != 0 || !transparentState().active))
+	else if (!failure && networkState.active && shouldRestart && !waitForRouting())
 		failure = 'Vasle routing failed after the Xray update';
 	if (failure) {
 		if (selection) {
@@ -199,15 +199,6 @@ function applyCandidate(candidate, forceRestart, selection) {
 		return { error: failure + (hadConfig ? '; the previous config was restored' : '; the failed initial configuration was removed') };
 	}
 	return { result: true, changed: true, restarted: shouldRestart };
-}
-
-function waitManagedXray() {
-	for (let attempt = 0; attempt < 8; attempt++) {
-		if (serviceRunning('vasle-xray'))
-			return true;
-		system('/bin/sleep 1');
-	}
-	return false;
 }
 
 function applyOutbound(outbound, data, selection) {

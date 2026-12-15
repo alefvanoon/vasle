@@ -163,7 +163,7 @@ function serviceAction(request) {
 				return { error: 'Managed Xray failed to restart; routing is off, but the service could not be stopped' };
 			return { error: 'Managed Xray failed to restart; traffic interception is verified off' };
 		}
-		if (wasActive && (init_action('vasle', 'start') != 0 || !transparentState().active)) {
+		if (wasActive && !waitForRouting()) {
 			let removed = removeNetworkInterception();
 			if (removed.error)
 				return { error: `Xray restarted, but routing could not be restored and cleanup is unverified; Xray remains running for safety (${removed.error})` };

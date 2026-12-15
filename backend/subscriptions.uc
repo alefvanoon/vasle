@@ -85,8 +85,8 @@ function replaceServers(request) {
 		seenIdentity[key] = true;
 		server.subscription_id = id;
 		server.favorite = !!(previous || prior[server.id])?.favorite;
-		server.latency = (previous || prior[server.id])?.latency ?? null;
-		server.availability = (previous || prior[server.id])?.availability || 'unknown';
+		server.latency = previous?.latency ?? null;
+		server.availability = previous?.availability || 'unknown';
 		push(kept, server);
 		accepted++;
 	}

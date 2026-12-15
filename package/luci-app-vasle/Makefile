@@ -140,7 +140,7 @@ if [ "$${1:-}" = remove ]; then
 				pending = ""
 				pending_marker = ""
 			}
-			if ($$0 ~ /# vasle app update$$/ && $$0 ~ /[/]usr[/]bin[/]vasle scheduled-update /) next
+			if ($$0 ~ /# vasle app update$$/ && index($$0, "/usr/bin/vasle scheduled-update ")) next
 			if ($$0 ~ /# vasle tunnel health$$/ && $$0 ~ /luci[.]vasle healthCheck /) next
 			if (is_refresh($$0, "vasle") && $$0 ~ /# vasle subscription refresh$$/) next
 			if (is_refresh($$0, "vpn_manager") && $$0 ~ /# vpn-manager subscription refresh$$/) next
@@ -200,6 +200,7 @@ define Package/luci-app-vasle/install
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/network $(1)/usr/libexec/vasle/network
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/reconcile-cron $(1)/usr/libexec/vasle/reconcile-cron
 	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/xray-run $(1)/usr/libexec/vasle/xray-run
+	$(INSTALL_BIN) $(VASLE_SOURCE_ROOT)/root/usr/libexec/vasle/real-delay $(1)/usr/libexec/vasle/real-delay
 
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode $(1)/usr/share/rpcd/acl.d $(1)/usr/share/luci/menu.d
 	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/rpcd/ucode/luci.vasle.uc $(1)/usr/share/rpcd/ucode/luci.vasle.uc

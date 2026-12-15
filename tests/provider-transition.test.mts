@@ -55,7 +55,7 @@ test('transparent proxy status delegates to the network helper health check', ()
 
 test('network interception is verified inactive before managed Xray is stopped', () => {
   const start = source.indexOf('function stopTransparentProxy()');
-  const end = source.indexOf('\nfunction checkSelectionLoss()', start);
+  const end = source.indexOf('\nfunction runXrayProxy()', start);
   const fn = source.slice(start, end);
   assert.ok(
     fn.indexOf('removeNetworkInterception()') <
@@ -100,7 +100,9 @@ test('Xray startup failure also verifies inactive routing before stopping the se
   const end = source.indexOf('\nfunction syncBootProvider(', start);
   const fn = source.slice(start, end);
   const failure = fn.indexOf("if (init_action('vasle-xray', 'start') != 0");
-  const networkStart = fn.indexOf("if (init_action('vasle', 'start')", failure);
+  const networkStart = fn.indexOf('if (!waitForRouting())', failure);
+  assert.ok(networkStart > failure);
+  assert.ok(!fn.includes("init_action('vasle', 'start')"));
   const branch = fn.slice(failure, networkStart);
   assert.ok(
     branch.indexOf('removeNetworkInterception()') <
@@ -143,7 +145,7 @@ test('server-list changes stop on unknown routing state rather than treating it 
 test('boot changes track previous service flags and verify recovery', () => {
   const sync = source.slice(
     source.indexOf('function syncBootProvider('),
-    source.indexOf('function removeNetworkInterception(')
+    source.indexOf('function releaseProtection(')
   );
   assert.ok(sync.includes('let previous = !!init_enabled(name)'));
   assert.ok(sync.includes('!!init_enabled(change.name) != change.previous'));

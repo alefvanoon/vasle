@@ -32,29 +32,39 @@ function resolveServerAddress(address) {
 	if (index(address, ':') >= 0 || match(address, /^[0-9.]+$/))
 		return address;
 
-	let resolverFile = readfile('/tmp/resolv.conf.d/resolv.conf.auto') || '';
+	// Bootstrap before Xray starts. Prefer WAN DNS, then the router's configured
+	// resolver (including dnsmasq with static upstreams or local overrides).
 	let resolvers = [], seen = {};
-	for (let line in split(resolverFile, '\n')) {
-		let result = match(trim(line), /^nameserver\s+([0-9A-Fa-f:.]+)$/);
-		if (!result || exists(seen, result[1]))
-			continue;
-		seen[result[1]] = true;
-		push(resolvers, result[1]);
+	let host = substr(address, -1) == '.' ? address : address + '.';
+	if (substr(host, 0, 1) == '-')
+		return null;
+	for (let path in [ '/tmp/resolv.conf.d/resolv.conf.auto', '/etc/resolv.conf' ]) {
+		for (let line in split(readfile(path) || '', '\n')) {
+			let ns = match(trim(line), /^nameserver\s+([0-9A-Fa-f:.]+(%[A-Za-z0-9_.-]+)?)(\s|$)/);
+			if (!ns || exists(seen, ns[1]))
+				continue;
+			seen[ns[1]] = true;
+			push(resolvers, ns[1]);
+		}
 	}
+	// Both files may point to the same empty netifd file during WAN renewal.
+	if (!length(resolvers))
+		push(resolvers, '127.0.0.1');
 
 	for (let resolver in resolvers) {
-		let output = readCommand(`/usr/bin/nslookup -type=A -timeout=2 -retry=1 ${shellquote(address)} ${shellquote(resolver)} 2>/dev/null`);
-		let inAnswer = false;
-		for (let line in split(output, '\n')) {
-			line = trim(line);
-			if (match(line, /^Name:/)) {
+		let output = readCommand(`/usr/bin/nslookup -type=A -type=AAAA -timeout=2 -retry=1 ${shellquote(host)} ${shellquote(resolver)} 2>/dev/null`);
+		let inAnswer = false, ipv6 = null;
+		for (let row in split(output, '\n')) {
+			if (match(trim(row), /^Name:/i)) {
 				inAnswer = true;
 				continue;
 			}
-			let result = inAnswer ? match(line, /^Address:\s*([0-9.]+)$/) : null;
-			if (result && match(result[1], /^[0-9]{1,3}([.][0-9]{1,3}){3}$/))
-				return result[1];
+			let answer = inAnswer ? match(trim(row), /^Address(\s+[0-9]+)?:\s*([0-9a-f:.]+)(\s|$)/i) : null;
+			if (!answer) continue;
+			if (parseIpv4(answer[2])) return answer[2];
+			if (!ipv6 && parseIpv6(answer[2])) ipv6 = answer[2];
 		}
+		if (ipv6) return ipv6;
 	}
 
 	return null;

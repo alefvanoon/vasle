@@ -52,9 +52,9 @@ function privateTempDirectoryReady() {
 	return info && info.type == 'directory' && info.uid == 0 && info.mode == 448;
 }
 
-function openExclusiveTemp(directory, prefix) {
+function openExclusiveTemp(directory, prefix, suffix) {
 	for (let attempt = 0; attempt < 64; attempt++) {
-		let path = `${directory}/${prefix}-${time()}-${tempCounter++}`;
+		let path = `${directory}/${prefix}-${time()}-${tempCounter++}` + (suffix || '');
 		/*
 		 * Ucode fs.open() supports "x" for O_EXCL; with "w" this also
 		 * uses O_CREAT. Existing files and symlinks are never truncated.
@@ -91,11 +91,11 @@ function writeOpenedTemp(temp, content) {
 	return true;
 }
 
-function writePrivateTemp(content, prefix) {
+function writePrivateTemp(content, prefix, suffix) {
 	if (!privateTempDirectoryReady())
 		return null;
 
-	let temp = openExclusiveTemp(PRIVATE_TMP_DIR, prefix);
+	let temp = openExclusiveTemp(PRIVATE_TMP_DIR, prefix, suffix);
 	if (!temp)
 		return null;
 
@@ -144,6 +144,15 @@ function loadData() {
 		data.subscriptions = [];
 	if (type(data.servers) != 'array')
 		data.servers = [];
+	// Older measurements only established ICMP reachability.
+	if (data.latency_method != 'https-204') {
+		for (let server in data.servers) {
+			if (type(server) != 'object') continue;
+			server.latency = null;
+			server.availability = 'unknown';
+		}
+		data.latency_method = 'https-204';
+	}
 	if (!exists(data, 'selected_server'))
 		data.selected_server = null;
 	if (!exists(data, 'original_outbound'))
@@ -753,7 +762,7 @@ function applyProtection(candidate) {
 		push(candidate.outbounds, {
 			tag: 'vasle-dns', protocol: 'dns',
 			settings: { address: resolver, port: 53, nonIPQuery: 'skip' },
-			proxySettings: { tag: 'proxy' }
+			streamSettings: { sockopt: { dialerProxy: 'proxy' } }
 		});
 	}
 	else {
@@ -762,7 +771,7 @@ function applyProtection(candidate) {
 		push(candidate.outbounds, {
 			tag: 'vasle-dns', protocol: 'freedom',
 			settings: { redirect: `${resolver}:53` },
-			proxySettings: { tag: 'proxy' }
+			streamSettings: { sockopt: { dialerProxy: 'proxy' } }
 		});
 	}
 	let reserved = protectionRules({ monitor: true, strict_dns: true });
@@ -942,29 +951,39 @@ function resolveServerAddress(address) {
 	if (index(address, ':') >= 0 || match(address, /^[0-9.]+$/))
 		return address;
 
-	let resolverFile = readfile('/tmp/resolv.conf.d/resolv.conf.auto') || '';
+	// Bootstrap before Xray starts. Prefer WAN DNS, then the router's configured
+	// resolver (including dnsmasq with static upstreams or local overrides).
 	let resolvers = [], seen = {};
-	for (let line in split(resolverFile, '\n')) {
-		let result = match(trim(line), /^nameserver\s+([0-9A-Fa-f:.]+)$/);
-		if (!result || exists(seen, result[1]))
-			continue;
-		seen[result[1]] = true;
-		push(resolvers, result[1]);
+	let host = substr(address, -1) == '.' ? address : address + '.';
+	if (substr(host, 0, 1) == '-')
+		return null;
+	for (let path in [ '/tmp/resolv.conf.d/resolv.conf.auto', '/etc/resolv.conf' ]) {
+		for (let line in split(readfile(path) || '', '\n')) {
+			let ns = match(trim(line), /^nameserver\s+([0-9A-Fa-f:.]+(%[A-Za-z0-9_.-]+)?)(\s|$)/);
+			if (!ns || exists(seen, ns[1]))
+				continue;
+			seen[ns[1]] = true;
+			push(resolvers, ns[1]);
+		}
 	}
+	// Both files may point to the same empty netifd file during WAN renewal.
+	if (!length(resolvers))
+		push(resolvers, '127.0.0.1');
 
 	for (let resolver in resolvers) {
-		let output = readCommand(`/usr/bin/nslookup -type=A -timeout=2 -retry=1 ${shellquote(address)} ${shellquote(resolver)} 2>/dev/null`);
-		let inAnswer = false;
-		for (let line in split(output, '\n')) {
-			line = trim(line);
-			if (match(line, /^Name:/)) {
+		let output = readCommand(`/usr/bin/nslookup -type=A -type=AAAA -timeout=2 -retry=1 ${shellquote(host)} ${shellquote(resolver)} 2>/dev/null`);
+		let inAnswer = false, ipv6 = null;
+		for (let row in split(output, '\n')) {
+			if (match(trim(row), /^Name:/i)) {
 				inAnswer = true;
 				continue;
 			}
-			let result = inAnswer ? match(line, /^Address:\s*([0-9.]+)$/) : null;
-			if (result && match(result[1], /^[0-9]{1,3}([.][0-9]{1,3}){3}$/))
-				return result[1];
+			let answer = inAnswer ? match(trim(row), /^Address(\s+[0-9]+)?:\s*([0-9a-f:.]+)(\s|$)/i) : null;
+			if (!answer) continue;
+			if (parseIpv4(answer[2])) return answer[2];
+			if (!ipv6 && parseIpv6(answer[2])) ipv6 = answer[2];
 		}
+		if (ipv6) return ipv6;
 	}
 
 	return null;
@@ -1104,10 +1123,123 @@ function parseSubscriptionFeed(input) {
 	return length(servers) ? { servers, duplicates, invalid } : { error: 'No valid VLESS or VMess links found' };
 }
 
+function waitManagedXray() {
+	for (let attempt = 0; attempt < 8; attempt++) {
+		if (serviceRunning('vasle-xray'))
+			return true;
+		system('/bin/sleep 1');
+	}
+	return false;
+}
+
+// The procd runner starts routing after publishing xray.ready. Starting the
+// network helper again here races the runner for its exclusive lock.
+function waitForRouting() {
+	for (let attempt = 0; attempt < 12; attempt++) {
+		if (transparentState().active)
+			return true;
+		system('/bin/sleep 1');
+	}
+	return false;
+}
+
+function removeNetworkInterception() {
+	let result = system('/usr/libexec/vasle/network stop >/dev/null 2>&1');
+	let state = transparentState();
+	if (result != 0 || state.state != 'inactive')
+		return { error: `Vasle network cleanup could not be verified (status: ${state.state}); managed Xray remains unchanged` };
+	return { result: true };
+}
+
+function stopTransparentProxy() {
+	if (!setSetting('enabled', '0'))
+		return { error: 'Could not disable Vasle network activation; managed Xray remains unchanged' };
+	let removed = removeNetworkInterception();
+	if (removed.error)
+		return removed;
+	if (init_action('vasle-xray', 'stop') != 0)
+		return { error: 'Network rules are off, but managed Xray could not be stopped' };
+	return { result: true };
+}
+
+function runXrayProxy() {
+	if (xrayConfig() == null)
+		return { error: 'Select a server and create a valid Vasle Xray configuration first' };
+	if (!setSetting('enabled', '1'))
+		return { error: 'Could not enable the managed Xray service' };
+	if (init_action('vasle-xray', 'start') != 0 || !waitManagedXray()) {
+		let disabled = setSetting('enabled', '0');
+		let removed = removeNetworkInterception();
+		if (removed.error)
+			return { error: `Managed Xray failed validation or did not become ready; network cleanup could not be verified and Xray was left unchanged (${removed.error})` };
+		if (!disabled)
+			return { error: 'Managed Xray failed validation; interception is verified off, but the disabled state could not be saved' };
+		if (init_action('vasle-xray', 'stop') != 0)
+			return { error: 'Managed Xray failed validation; interception is verified off, but Xray could not be stopped' };
+		return { error: 'Managed Xray failed validation or did not become ready' };
+	}
+	if (!waitForRouting()) {
+		let disabled = setSetting('enabled', '0');
+		let removed = removeNetworkInterception();
+		if (removed.error)
+			return { error: `Vasle activation failed and network cleanup could not be verified; managed Xray was left running for safety (${removed.error})` };
+		if (!disabled)
+			return { error: 'Vasle activation failed and interception is off, but the disabled state could not be saved; managed Xray remains running' };
+		if (init_action('vasle-xray', 'stop') != 0)
+			return { error: 'Vasle activation failed and interception is off, but managed Xray could not be stopped' };
+		return { error: 'Vasle firewall and routing could not be activated; interception was verified off' };
+	}
+	return { result: true };
+}
+
+function syncBootProvider(provider, requested) {
+	let enabled = provider != 'direct' && (requested == null ? settings().autoconnect : requested);
+	let services = [ 'vasle', 'vasle-xray' ];
+	if (armanAvailable())
+		push(services, 'arman-vpn');
+	let changes = [], failure = null;
+	for (let name in services) {
+		let desired = enabled && (name != 'arman-vpn' || provider == 'firefox');
+		let previous = !!init_enabled(name);
+		if (previous == desired)
+			continue;
+		push(changes, { name, previous });
+		if (init_action(name, desired ? 'enable' : 'disable') != 0 || !!init_enabled(name) != desired) {
+			failure = 'Could not change startup for ' + name;
+			break;
+		}
+	}
+	if (!failure && requested != null && !setSetting('autoconnect', enabled ? '1' : '0'))
+		failure = 'Could not save autostart setting';
+	if (!failure)
+		return { result: true };
+	let restored = true;
+	for (let change in changes) {
+		if (init_action(change.name, change.previous ? 'enable' : 'disable') != 0 ||
+		    !!init_enabled(change.name) != change.previous)
+			restored = false;
+	}
+	return { error: restored ? failure : failure + '; startup recovery incomplete, check service settings' };
+}
+
+function releaseProtection() {
+	unlink('/var/run/vasle/health.json');
+	return system('/usr/libexec/vasle/network release >/dev/null 2>&1') == 0;
+}
+
+function checkSelectionLoss() {
+	let network = transparentState();
+	if (network.partial)
+		return { error: `Vasle network state is ${network.state}; the selected server was left unchanged` };
+	if (network.state == 'inactive' && settings().provider == 'direct' && !serviceRunning('vasle-xray'))
+		return { result: true };
+	return { error: 'The active server would be removed. Select another server or disconnect before updating this subscription.' };
+}
+
 function outboundFor(server) {
 	let endpoint = resolveServerAddress(server.address);
 	if (!endpoint)
-		return { error: 'Could not resolve the Xray server hostname using the router WAN DNS' };
+		return { error: 'Could not resolve the Xray server hostname using WAN or router DNS' };
 
 	let user;
 	if (server.protocol == 'vless') {
@@ -1233,7 +1365,7 @@ function restoreCandidate(previous, backup, routing) {
 		return { error: 'Configuration recovery failed; inspect the last-good backup before reconnecting' };
 	if (init_action('vasle-xray', 'restart') != 0 || !waitManagedXray())
 		return { error: 'Previous configuration recovered, but Xray readiness could not be verified' };
-	if (routing && (init_action('vasle', 'start') != 0 || !transparentState().active))
+	if (routing && !waitForRouting())
 		return { error: 'Previous configuration recovered, but traffic interception could not be verified' };
 	return { result: true };
 }
@@ -1288,7 +1420,7 @@ function applyCandidate(candidate, forceRestart, selection) {
 	}
 	if (!failure && shouldRestart && (init_action('vasle-xray', 'restart') != 0 || !waitManagedXray()))
 		failure = 'Xray failed to restart';
-	else if (!failure && networkState.active && shouldRestart && (init_action('vasle', 'start') != 0 || !transparentState().active))
+	else if (!failure && networkState.active && shouldRestart && !waitForRouting())
 		failure = 'Vasle routing failed after the Xray update';
 	if (failure) {
 		if (selection) {
@@ -1305,15 +1437,6 @@ function applyCandidate(candidate, forceRestart, selection) {
 		return { error: failure + (hadConfig ? '; the previous config was restored' : '; the failed initial configuration was removed') };
 	}
 	return { result: true, changed: true, restarted: shouldRestart };
-}
-
-function waitManagedXray() {
-	for (let attempt = 0; attempt < 8; attempt++) {
-		if (serviceRunning('vasle-xray'))
-			return true;
-		system('/bin/sleep 1');
-	}
-	return false;
 }
 
 function applyOutbound(outbound, data, selection) {
@@ -1451,99 +1574,6 @@ function saveXrayRoutingRule(request) {
 		return result;
 	}
 	return { result: true, changed: !!result.changed, restarted: !!result.restarted };
-}
-
-function runXrayProxy() {
-	if (xrayConfig() == null)
-		return { error: 'Select a server and create a valid Vasle Xray configuration first' };
-	if (!setSetting('enabled', '1'))
-		return { error: 'Could not enable the managed Xray service' };
-	if (init_action('vasle-xray', 'start') != 0 || !waitManagedXray()) {
-		let disabled = setSetting('enabled', '0');
-		let removed = removeNetworkInterception();
-		if (removed.error)
-			return { error: `Managed Xray failed validation or did not become ready; network cleanup could not be verified and Xray was left unchanged (${removed.error})` };
-		if (!disabled)
-			return { error: 'Managed Xray failed validation; interception is verified off, but the disabled state could not be saved' };
-		if (init_action('vasle-xray', 'stop') != 0)
-			return { error: 'Managed Xray failed validation; interception is verified off, but Xray could not be stopped' };
-		return { error: 'Managed Xray failed validation or did not become ready' };
-	}
-	if (init_action('vasle', 'start') != 0 || !transparentState().active) {
-		let disabled = setSetting('enabled', '0');
-		let removed = removeNetworkInterception();
-		if (removed.error)
-			return { error: `Vasle activation failed and network cleanup could not be verified; managed Xray was left running for safety (${removed.error})` };
-		if (!disabled)
-			return { error: 'Vasle activation failed and interception is off, but the disabled state could not be saved; managed Xray remains running' };
-		if (init_action('vasle-xray', 'stop') != 0)
-			return { error: 'Vasle activation failed and interception is off, but managed Xray could not be stopped' };
-		return { error: 'Vasle firewall and routing could not be activated; interception was verified off' };
-	}
-	return { result: true };
-}
-
-function syncBootProvider(provider, requested) {
-	let enabled = provider != 'direct' && (requested == null ? settings().autoconnect : requested);
-	let services = [ 'vasle', 'vasle-xray' ];
-	if (armanAvailable())
-		push(services, 'arman-vpn');
-	let changes = [], failure = null;
-	for (let name in services) {
-		let desired = enabled && (name != 'arman-vpn' || provider == 'firefox');
-		let previous = !!init_enabled(name);
-		if (previous == desired)
-			continue;
-		push(changes, { name, previous });
-		if (init_action(name, desired ? 'enable' : 'disable') != 0 || !!init_enabled(name) != desired) {
-			failure = 'Could not change startup for ' + name;
-			break;
-		}
-	}
-	if (!failure && requested != null && !setSetting('autoconnect', enabled ? '1' : '0'))
-		failure = 'Could not save autostart setting';
-	if (!failure)
-		return { result: true };
-	let restored = true;
-	for (let change in changes) {
-		if (init_action(change.name, change.previous ? 'enable' : 'disable') != 0 ||
-		    !!init_enabled(change.name) != change.previous)
-			restored = false;
-	}
-	return { error: restored ? failure : failure + '; startup recovery incomplete, check service settings' };
-}
-
-function removeNetworkInterception() {
-	let result = system('/usr/libexec/vasle/network stop >/dev/null 2>&1');
-	let state = transparentState();
-	if (result != 0 || state.state != 'inactive')
-		return { error: `Vasle network cleanup could not be verified (status: ${state.state}); managed Xray remains unchanged` };
-	return { result: true };
-}
-
-function stopTransparentProxy() {
-	if (!setSetting('enabled', '0'))
-		return { error: 'Could not disable Vasle network activation; managed Xray remains unchanged' };
-	let removed = removeNetworkInterception();
-	if (removed.error)
-		return removed;
-	if (init_action('vasle-xray', 'stop') != 0)
-		return { error: 'Network rules are off, but managed Xray could not be stopped' };
-	return { result: true };
-}
-
-function releaseProtection() {
-	unlink('/var/run/vasle/health.json');
-	return system('/usr/libexec/vasle/network release >/dev/null 2>&1') == 0;
-}
-
-function checkSelectionLoss() {
-	let network = transparentState();
-	if (network.partial)
-		return { error: `Vasle network state is ${network.state}; the selected server was left unchanged` };
-	if (network.state == 'inactive' && settings().provider == 'direct' && !serviceRunning('vasle-xray'))
-		return { result: true };
-	return { error: 'The active server would be removed. Select another server or disconnect before updating this subscription.' };
 }
 
 function redact(text) {
@@ -1774,8 +1804,8 @@ function replaceServers(request) {
 		seenIdentity[key] = true;
 		server.subscription_id = id;
 		server.favorite = !!(previous || prior[server.id])?.favorite;
-		server.latency = (previous || prior[server.id])?.latency ?? null;
-		server.availability = (previous || prior[server.id])?.availability || 'unknown';
+		server.latency = previous?.latency ?? null;
+		server.availability = previous?.availability || 'unknown';
 		push(kept, server);
 		accepted++;
 	}
@@ -2131,7 +2161,7 @@ function serviceAction(request) {
 				return { error: 'Managed Xray failed to restart; routing is off, but the service could not be stopped' };
 			return { error: 'Managed Xray failed to restart; traffic interception is verified off' };
 		}
-		if (wasActive && (init_action('vasle', 'start') != 0 || !transparentState().active)) {
+		if (wasActive && !waitForRouting()) {
 			let removed = removeNetworkInterception();
 			if (removed.error)
 				return { error: `Xray restarted, but routing could not be restored and cleanup is unverified; Xray remains running for safety (${removed.error})` };
@@ -2161,6 +2191,42 @@ function setAutostart(request) {
 	return syncBootProvider(provider, enabled);
 }
 
+function realDelay(server) {
+	let mode = 'normal';
+	if (settings().proxy_router) {
+		let state = transparentState().state;
+		if (state == 'active')
+			mode = 'routed';
+		else if (state != 'inactive')
+			return { error: 'Cannot verify the active traffic rules for Real Delay' };
+	}
+	let outbound = outboundFor(server);
+	if (outbound.error)
+		return { latency: null };
+
+	let host = probeTargets()[0].host, port = 19096;
+	let config = {
+		log: { loglevel: 'none' },
+		inbounds: [ {
+			listen: '127.0.0.1', port, protocol: 'dokodemo-door',
+			settings: { address: host, port: 443, network: 'tcp' }
+		} ],
+		outbounds: [ outbound ]
+	};
+	// Xray 26.11.9 checks the file extension even with -format json.
+	let path = writePrivateTemp(sprintf('%J', config), 'real-delay', '.json');
+	if (!path)
+		return { error: 'Could not prepare the Real Delay test' };
+	let output = trim(readCommand(`/usr/libexec/vasle/real-delay ${shellquote(path)} ${shellquote(host)} ${port} ${mode} 2>/dev/null`));
+	unlink(path);
+	if (output == 'isolation')
+		return { error: 'Could not isolate Real Delay from the active VPN. Check the vasle-xray group and BusyBox start-stop-daemon.' };
+	if (!length(output))
+		return { error: 'Could not start the Real Delay probe. Check Xray and local port 19096.' };
+	let result = match(output, /^204 ([0-9]+[.][0-9]+)$/);
+	return { latency: result ? int(+result[1] * 1000 + 0.5) : null };
+}
+
 function testLatency(request) {
 	let id = request.args?.id;
 	if (!validId(id))
@@ -2170,13 +2236,14 @@ function testLatency(request) {
 		if (item.id == id) server = item;
 	if (!server || !validServer(server))
 		return { error: 'Server not found or invalid' };
-	let output = readCommand(`/bin/ping -c 1 -W 2 ${shellquote(server.address)} 2>&1`);
-	let matchResult = match(output, /time[=<]([0-9.]+)\s*ms/i);
-	let latency = matchResult ? +matchResult[1] : null;
-	for (let item in data.servers)
-		if (item.id == id) { item.latency = latency; item.availability = latency == null ? 'unavailable' : 'available'; }
-	saveJson(DATA_FILE, data);
-	return { id, latency, availability: latency == null ? 'unavailable' : 'available' };
+	let result = realDelay(server);
+	if (result.error)
+		return result;
+	server.latency = result.latency;
+	server.availability = result.latency == null ? 'unavailable' : 'available';
+	if (!saveJson(DATA_FILE, data))
+		return { error: 'Could not save Real Delay results' };
+	return { id, latency: server.latency, availability: server.availability };
 }
 
 function diagnostics(request) {
@@ -2282,9 +2349,10 @@ function healthCheck() {
 		if (routing.partial)
 			state.status = 'Routing inconsistent. Check diagnostics';
 		else if (!routing.active) {
-			let ready = serviceRunning('vasle-xray') ||
-				(init_action('vasle-xray', 'start') == 0 && waitManagedXray());
-			state.status = ready && init_action('vasle', 'start') == 0 && transparentState().active
+			let ready = serviceRunning('vasle-xray')
+				? init_action('vasle', 'start') == 0
+				: init_action('vasle-xray', 'start') == 0 && waitManagedXray();
+			state.status = ready && waitForRouting()
 				? recoveryStatus(state, 'Routing restarted') : 'Routing recovery failed';
 		}
 		else if (cfg.fallback && cfg.fallback != id && validId(cfg.fallback) &&
@@ -2303,8 +2371,7 @@ function healthCheck() {
 			}
 		}
 		else {
-			state.status = init_action('vasle-xray', 'restart') == 0 && waitManagedXray() &&
-				init_action('vasle', 'start') == 0 && transparentState().active
+			state.status = init_action('vasle-xray', 'restart') == 0 && waitManagedXray() && waitForRouting()
 				? recoveryStatus(state, 'Xray restarted') : 'Restart failed';
 		}
 	}

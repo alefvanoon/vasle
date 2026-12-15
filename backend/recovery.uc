@@ -80,9 +80,10 @@ function healthCheck() {
 		if (routing.partial)
 			state.status = 'Routing inconsistent. Check diagnostics';
 		else if (!routing.active) {
-			let ready = serviceRunning('vasle-xray') ||
-				(init_action('vasle-xray', 'start') == 0 && waitManagedXray());
-			state.status = ready && init_action('vasle', 'start') == 0 && transparentState().active
+			let ready = serviceRunning('vasle-xray')
+				? init_action('vasle', 'start') == 0
+				: init_action('vasle-xray', 'start') == 0 && waitManagedXray();
+			state.status = ready && waitForRouting()
 				? recoveryStatus(state, 'Routing restarted') : 'Routing recovery failed';
 		}
 		else if (cfg.fallback && cfg.fallback != id && validId(cfg.fallback) &&
@@ -101,8 +102,7 @@ function healthCheck() {
 			}
 		}
 		else {
-			state.status = init_action('vasle-xray', 'restart') == 0 && waitManagedXray() &&
-				init_action('vasle', 'start') == 0 && transparentState().active
+			state.status = init_action('vasle-xray', 'restart') == 0 && waitManagedXray() && waitForRouting()
 				? recoveryStatus(state, 'Xray restarted') : 'Restart failed';
 		}
 	}

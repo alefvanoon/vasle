@@ -553,11 +553,24 @@ test('concurrent operations are rejected while a verified helper holds the lock'
     mode: 0o700,
   });
   fs.chmodSync(sleep, 0o700);
-  const stop = h.runHelper('stop');
-  assert.notEqual(stop.status, 0);
-  assert.match(stop.stderr, /another Vasle network operation is in progress/);
-  assert.equal(fs.readFileSync(sleeps, 'utf8'), 'wait\n'.repeat(10));
-  assert.ok(fs.existsSync(path.join(h.paths.LOCK_DIR, 'owner')));
+  for (const action of ['stop', 'release'] as const) {
+    fs.writeFileSync(sleeps, '');
+    const blocked = h.runHelper(action);
+    assert.notEqual(blocked.status, 0);
+    assert.match(
+      blocked.stderr,
+      /another Vasle network operation is in progress/
+    );
+    assert.equal(fs.readFileSync(sleeps, 'utf8'), 'wait\n'.repeat(10));
+    assert.ok(fs.existsSync(path.join(h.paths.LOCK_DIR, 'owner')));
+  }
+
+  // The runner completes its stop between the RPC's first and second attempts.
+  fs.writeFileSync(
+    sleep,
+    `#!/bin/sh\nrm -f "${h.paths.LOCK_DIR}/owner"\nrmdir "${h.paths.LOCK_DIR}"\n`
+  );
+  assert.equal(h.runHelper('release').status, 0);
 });
 
 test('invalidated Xray readiness removes only recorded Vasle routing and nft state', (t) => {

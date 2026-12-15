@@ -21,6 +21,7 @@ function readCommand(command) {
 function selectServer(request) { attempts++; selected = request.args.id; return {result: true}; }
 function init_action(service, action) { attempts++; active = true; return 0; }
 function waitManagedXray() { return true; }
+function waitForRouting() { return active; }
 UCODE
 sed -n '/^function protectionRules(/,/^function applyXrayOptions(/ { /^function applyXrayOptions(/!p; }' root/usr/share/rpcd/ucode/luci.vasle.uc
 sed -n '/^function tunnelCounters(/,/^}/p' root/usr/share/rpcd/ucode/luci.vasle.uc
@@ -65,7 +66,7 @@ assert(length(candidate.routing.rules) == 4 && candidate.routing.rules[1].port =
 assert(candidate.routing.rules[1].outboundTag == 'vasle-dns');
 assert(candidate.routing.rules[2].inboundTag[0] == candidate.dns.tag && candidate.routing.rules[2].outboundTag == 'proxy');
 assert(length(candidate.outbounds) == 1 && candidate.outbounds[0].protocol == 'dns');
-assert(candidate.outbounds[0].proxySettings.tag == 'proxy' && candidate.dns.servers[0] == '1.1.1.1');
+assert(candidate.outbounds[0].streamSettings.sockopt.dialerProxy == 'proxy' && candidate.dns.servers[0] == '1.1.1.1');
 cfg.monitor = false;
 cfg.strict_dns = false;
 applyProtection(candidate);
@@ -73,7 +74,7 @@ assert(length(candidate.inbounds) == 1 && length(candidate.routing.rules) == 2);
 assert(candidate.routing.rules[0].ip[0] == 'geoip:private');
 assert(candidate.routing.rules[1].outboundTag == 'direct');
 assert(length(candidate.outbounds) == 1 && candidate.outbounds[0].protocol == 'freedom');
-assert(candidate.outbounds[0].proxySettings.tag == 'proxy' && candidate.outbounds[0].settings.redirect == '1.1.1.1:53');
+assert(candidate.outbounds[0].streamSettings.sockopt.dialerProxy == 'proxy' && candidate.outbounds[0].settings.redirect == '1.1.1.1:53');
 healthCheck();
 assert(!stored.checked);
 cfg.monitor = true;
@@ -97,7 +98,7 @@ assert(attempts == 3 && selected == 'backup' && stored.status == 'Fallback verif
 tick(); tick(); tick();
 assert(attempts == 3);
 tick(); tick();
-assert(attempts == 5 && stored.status == 'Xray restarted. Tunnel probe failed');
+assert(attempts == 4 && stored.status == 'Xray restarted. Tunnel probe failed');
 active = false;
 probes = ['204'];
 clock += 300;

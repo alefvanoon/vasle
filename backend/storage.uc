@@ -52,9 +52,9 @@ function privateTempDirectoryReady() {
 	return info && info.type == 'directory' && info.uid == 0 && info.mode == 448;
 }
 
-function openExclusiveTemp(directory, prefix) {
+function openExclusiveTemp(directory, prefix, suffix) {
 	for (let attempt = 0; attempt < 64; attempt++) {
-		let path = `${directory}/${prefix}-${time()}-${tempCounter++}`;
+		let path = `${directory}/${prefix}-${time()}-${tempCounter++}` + (suffix || '');
 		/*
 		 * Ucode fs.open() supports "x" for O_EXCL; with "w" this also
 		 * uses O_CREAT. Existing files and symlinks are never truncated.
@@ -91,11 +91,11 @@ function writeOpenedTemp(temp, content) {
 	return true;
 }
 
-function writePrivateTemp(content, prefix) {
+function writePrivateTemp(content, prefix, suffix) {
 	if (!privateTempDirectoryReady())
 		return null;
 
-	let temp = openExclusiveTemp(PRIVATE_TMP_DIR, prefix);
+	let temp = openExclusiveTemp(PRIVATE_TMP_DIR, prefix, suffix);
 	if (!temp)
 		return null;
 
@@ -144,6 +144,15 @@ function loadData() {
 		data.subscriptions = [];
 	if (type(data.servers) != 'array')
 		data.servers = [];
+	// Older measurements only established ICMP reachability.
+	if (data.latency_method != 'https-204') {
+		for (let server in data.servers) {
+			if (type(server) != 'object') continue;
+			server.latency = null;
+			server.availability = 'unknown';
+		}
+		data.latency_method = 'https-204';
+	}
 	if (!exists(data, 'selected_server'))
 		data.selected_server = null;
 	if (!exists(data, 'original_outbound'))

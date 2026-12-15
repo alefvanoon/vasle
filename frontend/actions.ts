@@ -315,47 +315,42 @@ export function createActions(
     connect: boolean
   ) {
     if (!servers.length) return notify(translate('No servers to test'), 'info');
-    let next = 0,
-      failed = 0;
+    let failed = 0;
     const replies: {server: ServerSummary; latency: number}[] = [];
-    async function worker() {
-      while (next < servers.length) {
-        const server = servers[next++];
-        try {
-          const result = await api.testLatency(server.id);
-          assertRpcSuccess(result);
-          if (
-            typeof result.latency === 'number' &&
-            Number.isFinite(result.latency) &&
-            result.latency >= 0
-          )
-            replies.push({server, latency: result.latency});
-          else if (result.latency !== null) failed++;
-        } catch {
-          failed++;
-        }
+    // Each probe owns the exclusive RPC lock and starts a temporary Xray.
+    for (const server of servers) {
+      try {
+        const result = await api.testLatency(server.id);
+        assertRpcSuccess(result);
+        if (
+          typeof result.latency === 'number' &&
+          Number.isFinite(result.latency) &&
+          result.latency >= 0
+        )
+          replies.push({server, latency: result.latency});
+        else failed++;
+      } catch (error) {
+        if (servers.length === 1) return failure(error);
+        failed++;
       }
     }
-    await Promise.all(
-      Array.from({length: Math.min(3, servers.length)}, worker)
-    );
     if (failed)
       notify(
         translate('{0} of {1} latency tests failed', failed, servers.length),
         'error'
       );
-    if (connect) {
+    if (connect && replies.length) {
       replies.sort((a, b) => a.latency - b.latency);
-      if (replies.length) self.connectServer(replies[0].server);
-      else if (!failed)
-        notify(translate('No server responded to ping'), 'error');
+      self.connectServer(replies[0].server);
       return;
     }
     try {
       await self.refreshAll();
       if (!failed)
         notify(
-          translate('Tested ') + servers.length + translate(' servers'),
+          servers.length === 1
+            ? translate('Real Delay') + ': ' + replies[0].latency + ' ms'
+            : translate('Tested ') + servers.length + translate(' servers'),
           'info'
         );
     } catch (error) {

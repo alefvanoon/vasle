@@ -1,6 +1,28 @@
 # Vasle development progress
 
-Updated: 2026-12-14
+Updated: 2026-12-15
+
+## OpenWrt network and recovery verification
+
+On 2026-12-15 a fresh OpenWrt 25.12.6 x86-64 QEMU guest with Xray 26.11.9-r2 passed `sh tools/openwrt-real-delay.sh <image.gz> <offline-repos> network`. It ran without external NICs. The guest installed dependencies from signed indexes, copied Vasle source files, generated the Xray configuration through rpcd and used isolated LAN and WAN namespaces.
+
+- Reproduced failed endpoint resolution with an IPv6-only record and with an empty WAN DNS file despite a working local resolver. Both selection cases passed after adding AAAA lookups and router DNS fallback. The IPv6-only check verifies the generated endpoint. It does not establish a remote IPv6 connection.
+- Replaced removed Xray DNS proxy settings with `streamSettings.sockopt.dialerProxy`. Normal and strict LAN DNS returned the proxy fixture's distinct answer via IPv4 and IPv6. Real Delay resolved a server hostname during an active connection.
+- Reproduced competing startup operations, a lock conflict on guard release and an undeclared Ucode function during active server replacement. RPC activation now waits for the runner, guard release waits for cleanup, and service helpers load before use. One immediate reconnect after disconnect also failed the provider consistency check. The init script now waits up to ten seconds for the runner to clear its readiness marker after procd accepts a stop request. Host tests simulate delayed cleanup and a stuck marker.
+- Verified direct traffic, RPC startup, LAN HTTPS through the local VLESS hop, HTTP management access before and during the crash, strict DNS blocking and kill-switch drops during a forced Xray crash, procd respawn, firewall reload, routing recovery with the original PID, manual restart, disconnect, monitored fallback, restart without an alternative, cooldown and recovery after restoring the test hop. The guest verified cron registration. The monitor tests then stopped cron and accelerated polling through fixture timestamps.
+- OpenWrt BusyBox awk rejected the slash pattern when rewriting an existing crontab. The schedule helper and package removal hook now match the command path literally. Two consecutive monitor enable and disable cycles passed in a disposable guest. The host regression exercises both filters with BusyBox and checks preservation of an unrelated job.
+
+The separate `sh tools/openwrt-smoke.sh <image.gz> <offline-repos>/packages` run passed both boots with Xray 26.11.9-r2. It checked the guard lifecycle, local Xray probe and counters, preserved startup preferences, failed restart without a selected profile and explicit stop. It did not exercise a live VPN across reboot.
+
+Host verification passed `BUSYBOX=/path/to/busybox make check` (170 tests plus syntax and frontend checks), pinned Ucode compilation, `sh tests/endpoint-runtime.sh`, `sh tests/real-delay-runtime.sh`, `sh tests/health-runtime.sh`, `sh tests/provider-runtime.sh`, `sh tests/refresh-runtime.sh`, `sh tests/operation-runtime.sh`, `sh tests/app-update-runtime.sh`, `sh tests/backup-runtime.sh`, `sh tests/xray-protection.sh` and `sh tests/lan-dns.sh`. The latter exercised TCP and UDP A and TXT queries with the original one-second deadline. Headless Firefox also passed `sh tests/browser-smoke.sh` with simulated LuCI services. Normal dnsmasq workers replaced single-threaded debug mode so a previous TCP session cannot stall the next query.
+
+## Real Delay with router proxying active
+
+Offline OpenWrt 25.12.6 x86-64 under QEMU with Xray 26.11.9-r2 exposed a startup failure. Xray requires a .json filename even with an explicit JSON format. The RPC now creates the private file with that suffix. The fixture uses a local HTTPS destination and waits for network initialization before starting the service.
+
+The clean guest run of `sh tools/openwrt-real-delay.sh <image.gz> <offline-repos>` passed with router proxying active. Real ubus calls returned 277 ms for a candidate, unavailable for invalid credentials, 252 ms for the active profile and 249 ms for the candidate again. These timings reflect emulation and a synthetic local hop. Xray kept the same PID and selection, network status stayed active at each check, HTTPS returned 204 before and after each probe, and the temporary listener and files were removed. The harness installed source files directly. APK installation, browser ACLs, physical hardware and public egress remain outside this test.
+
+`make check` passed 168 host tests plus syntax and frontend checks. `sh tests/real-delay-runtime.sh` passed with the host Ucode interpreter. See [the VM instructions](docs/development.md#real-delay-in-an-offline-openwrt-vm).
 
 ## LAN DNS
 

@@ -254,3 +254,27 @@ test('daily app updates are opt-in and independent of subscriptions', () => {
     );
   }
 });
+
+test('BusyBox awk can filter existing schedules during updates and removal', (t) => {
+  const busybox = process.env.BUSYBOX || 'busybox';
+  const probe = spawnSync(busybox, ['awk', 'BEGIN { exit 0 }']);
+  if (probe.error && !process.env.BUSYBOX) return t.skip('BusyBox unavailable');
+  assert.equal(probe.status, 0);
+  for (const script of [source, packageRecipe.replaceAll('$$', () => '$')]) {
+    const filter = script.match(
+      /awk '(\s*function is_refresh[\s\S]*?)' "\$CRON"/
+    );
+    assert.ok(filter);
+    const result = spawnSync(busybox, ['awk', filter[1]], {
+      encoding: 'utf8',
+      input: [
+        "* * * * * /usr/bin/ubus -t 60 call luci.vasle healthCheck '{}' # vasle tunnel health",
+        '37 4 * * * /usr/bin/vasle scheduled-update # vasle app update',
+        '0 1 * * * /usr/bin/example-job',
+        '',
+      ].join('\n'),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, '0 1 * * * /usr/bin/example-job\n');
+  }
+});

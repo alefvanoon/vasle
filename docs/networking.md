@@ -1,5 +1,11 @@
 # Networking and DNS status
 
+## Resolving an Xray server name
+
+When you select a profile, connect or run Real Delay, Vasle resolves the server name before building the outbound. It asks the WAN nameservers in `/tmp/resolv.conf.d/resolv.conf.auto`, then additional nameservers in `/etc/resolv.conf`. If both lists are empty it tries local DNS at `127.0.0.1`. No public bootstrap resolver is hardcoded. These router-originated lookups may reach the configured resolvers before a tunnel exists, even with strict LAN DNS enabled.
+
+Vasle asks for both A and AAAA records and prefers IPv4 within each answer. It keeps the original TLS server name. IPv6-only endpoints still need a working IPv6 route. If resolution fails, the current selection stays in place. A running Xray uses the resolved address until the next selection or connection. A process restart alone reuses the saved configuration.
+
 ## Optional LAN protection
 
 Use **Settings → LAN protection and recovery** while disconnected. All options default to off. Save, connect and check **LAN protection** on Overview. The separate `inet vasle_guard` table is installed during activation after Xray readiness checks. It survives removal of the TProxy rules during a crash, restart or server change. **Disconnect** releases the guard. If activation fails with protection armed, use **Disconnect** to return to direct traffic. The CLI uses the same provider operation.
@@ -26,9 +32,9 @@ In both modes local-only names may fail and queries for those names may reach a 
 
 The provider lifecycle calls a Vasle-owned helper that manages the dedicated `inet vasle` and optional `inet vasle_guard` nftables tables and the policy rules/routes it records under `/var/run/vasle`. It limits interception to one configured/detected LAN interface, TCP and UDP traffic, and the configured TProxy port. It bypasses local and special/private destinations after intercepting LAN DNS. It validates the Xray readiness marker and config before applying rules; it does not flush firewall4 or unrelated nftables state. A private lock serializes the helper's network mutations.
 
-Router-originated traffic stays direct by default. IPv6 behavior depends on installed kernel support and has not been verified. LAN requests to a VPN endpoint are not explicitly excluded. Firewall reload, interface restart, multi-LAN, management access, and fail-open/fail-closed behavior have not been verified on OpenWrt. Do not treat host mocks as proof that TProxy works on a given kernel.
+Router-originated traffic stays direct by default. LAN requests to a VPN endpoint are not explicitly excluded. In an offline OpenWrt 25.12.6 x86-64 VM, a virtual LAN client reached the proxy DNS fixture over IPv4 and IPv6. Tests covered a firewall reload, strict DNS blocking and kill-switch enforcement during an Xray crash, procd respawn and explicit disconnect. Physical WAN changes, multi-LAN routing and remote management continuity remain unverified.
 
-At boot, the Xray runner now retries the Vasle network helper after publishing its validated readiness marker. The helper is also attempted by the ordered init service; this removes the known asynchronous procd startup race in host logic, but a real reboot test is still required.
+The Xray runner starts routing after publishing its validated readiness marker. RPC startup and restart wait for active routing so they do not compete with the runner for the network lock. Explicit disconnect allows up to ten one-second waits for a verified helper to finish cleanup before releasing protection. A real reboot with working external connectivity remains unverified.
 
 Before each route or policy-rule mutation, the helper durably records a `pending=` operation in its private ownership file. Cleanup and the next start reconcile only the exact pending Vasle artifact. Host mocks cover failures immediately after route/rule commands. Power loss, filesystem durability, and kernel behavior still need isolated OpenWrt verification.
 
@@ -50,4 +56,4 @@ The helper does not edit dnsmasq. Router-originated Xray connections bypass inte
 
 Enable **Route router traffic through Xray** under Vasle **Settings → Router traffic**, and click **Save & apply router traffic**. Active routing reloads immediately. When disconnected, the preference takes effect at the next connection. Then commands such as `curl https://ifconfig.io` use the active Xray routing rules. The setting is off by default. It covers outbound TCP and UDP for IPv4 and IPv6. Local, private, and multicast destinations, replies to inbound connections, and DNS on port 53 bypass the proxy. ICMP remains direct.
 
-Vasle marks eligible packets in its nftables output chain and uses its existing loopback policy routes and TProxy listener. Xray runs with a dedicated socket group that bypasses the output chain. Vasle verifies the live Xray process group before enabling router traffic. The exact OpenWrt kernel and procd behavior still needs isolated runtime verification.
+Vasle marks eligible packets in its nftables output chain and uses its existing loopback policy routes and TProxy listener. Xray runs with a dedicated socket group that bypasses the output chain. Vasle verifies the live Xray process group before enabling router traffic. The offline VM verified the socket group and Real Delay while router proxying was active. Public egress remains unverified.

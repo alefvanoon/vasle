@@ -329,6 +329,11 @@ test('init stop refuses to remove the procd service when owned network cleanup f
     procd,
     `
 procd_lock() { :; }
+sleep() {
+  printf 'wait\\n' >>"$MOCK_INIT_LOG"
+  if [ "$MOCK_STUCK" != 1 ]; then rm -f "$READY_FILE"; fi
+}
+logger() { :; }
 procd_kill() { printf 'kill\\n' >>"$MOCK_INIT_LOG"; [ "\${MOCK_PROCD_KILL_EXIT:-0}" = 0 ]; }
 service_running() { return 0; }
 _procd_status() { :; }
@@ -405,7 +410,17 @@ basescript=$initscript
     'readiness stays until the runner exits'
   );
 
+  const stuck = spawnSync('sh', [rc, init, 'restart'], {
+    env: {...env, MOCK_NETWORK_EXIT: '0', MOCK_STUCK: '1'},
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.equal(stuck.status, 1, 'stale readiness must prevent a restart');
+  assert.equal(await readFile(marker, 'utf8'), 'ready\n');
+  assert.doesNotMatch(await readFile(log, 'utf8'), /instance\n/);
+
   for (const action of ['shutdown', 'restart']) {
+    await writeFile(marker, 'ready\n');
     const file = path.join(root, action + '.log');
     const result = spawnSync('sh', [rc, init, action], {
       env: {...env, MOCK_NETWORK_EXIT: '0', MOCK_INIT_LOG: file},
@@ -413,7 +428,7 @@ basescript=$initscript
     });
     assert.equal(result.status, 0, result.stderr);
     const calls = await readFile(file, 'utf8');
-    assert.match(calls, /^kill\n/);
+    assert.match(calls, /^kill\nwait\n/);
     assert.doesNotMatch(calls, /disabled|commit/);
     assert.equal(calls.includes('instance\n'), action === 'restart');
   }

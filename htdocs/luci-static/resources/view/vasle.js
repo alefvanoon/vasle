@@ -58,7 +58,7 @@ const persian = {
     Provider: 'سرویس‌دهنده',
     'Selected server': 'سرور انتخاب‌شده',
     'Public IP': 'آی‌پی عمومی',
-    'Server latency': 'تأخیر سرور',
+    'Real Delay': 'تأخیر واقعی',
     'Xray service': 'سرویس Xray',
     'Transparent proxy': 'پراکسی شفاف',
     'LAN protection': 'محافظت شبکه محلی',
@@ -84,8 +84,8 @@ const persian = {
     'Update all online subscriptions': 'به‌روزرسانی همه اشتراک‌های آنلاین',
     'Name, protocol, address or transport': 'نام، پروتکل، نشانی یا روش انتقال',
     Test: 'آزمایش',
-    'Ping visible servers': 'پینگ سرورهای نمایان',
-    'Connect lowest ping in view': 'اتصال به کمترین پینگ در فهرست',
+    'Test visible servers': 'آزمایش سرورهای نمایان',
+    'Connect to fastest visible server': 'اتصال به سریع‌ترین سرور نمایان',
     'Xray servers': 'سرورهای Xray',
     Search: 'جستجو',
     Subscription: 'اشتراک',
@@ -201,7 +201,6 @@ const persian = {
     'All subscriptions': 'همه اشتراک‌ها',
     'All servers': 'همه سرورها',
     'Favorites only': 'فقط علاقه‌مندی‌ها',
-    Latency: 'تأخیر',
     'Sort servers': 'مرتب‌سازی سرورها',
     'Restart only': 'فقط راه‌اندازی مجدد',
     Active: 'فعال',
@@ -238,12 +237,10 @@ const persian = {
     'Subscription update failed': 'به‌روزرسانی اشتراک ناموفق بود',
     'Favorite updated': 'علاقه‌مندی به‌روزرسانی شد',
     'Favorite ': 'افزودن به علاقه‌مندی‌ها ',
-    'Latency test finished': 'آزمایش تأخیر پایان یافت',
     'Transport / security': 'روش انتقال و امنیت',
     'No servers to test': 'سروری برای آزمایش وجود ندارد',
     'Tested ': 'آزمایش شد ',
     'Could not refresh server results': 'به‌روزرسانی نتایج سرورها ممکن نشد',
-    'No server responded to ping': 'هیچ سروری به پینگ پاسخ نداد',
     'Manual server saved': 'سرور دستی ذخیره شد',
     'Manual profiles stay on the router. Import subscription links from the Subscriptions page.': 'پروفایل‌های دستی روی روتر می‌مانند. پیوندهای اشتراک را از صفحه اشتراک‌ها وارد کنید.',
     'Fastest location': 'سریع‌ترین مکان',
@@ -822,41 +819,39 @@ function createActions(api, ui, { text, button, node }, notify, translate, profi
     async function testServers(self, servers, connect) {
         if (!servers.length)
             return notify(translate('No servers to test'), 'info');
-        let next = 0, failed = 0;
+        let failed = 0;
         const replies = [];
-        async function worker() {
-            while (next < servers.length) {
-                const server = servers[next++];
-                try {
-                    const result = await api.testLatency(server.id);
-                    assertRpcSuccess(result);
-                    if (typeof result.latency === 'number' &&
-                        Number.isFinite(result.latency) &&
-                        result.latency >= 0)
-                        replies.push({ server, latency: result.latency });
-                    else if (result.latency !== null)
-                        failed++;
-                }
-                catch {
+        // Each probe owns the exclusive RPC lock and starts a temporary Xray.
+        for (const server of servers) {
+            try {
+                const result = await api.testLatency(server.id);
+                assertRpcSuccess(result);
+                if (typeof result.latency === 'number' &&
+                    Number.isFinite(result.latency) &&
+                    result.latency >= 0)
+                    replies.push({ server, latency: result.latency });
+                else
                     failed++;
-                }
+            }
+            catch (error) {
+                if (servers.length === 1)
+                    return failure(error);
+                failed++;
             }
         }
-        await Promise.all(Array.from({ length: Math.min(3, servers.length) }, worker));
         if (failed)
             notify(translate('{0} of {1} latency tests failed', failed, servers.length), 'error');
-        if (connect) {
+        if (connect && replies.length) {
             replies.sort((a, b) => a.latency - b.latency);
-            if (replies.length)
-                self.connectServer(replies[0].server);
-            else if (!failed)
-                notify(translate('No server responded to ping'), 'error');
+            self.connectServer(replies[0].server);
             return;
         }
         try {
             await self.refreshAll();
             if (!failed)
-                notify(translate('Tested ') + servers.length + translate(' servers'), 'info');
+                notify(servers.length === 1
+                    ? translate('Real Delay') + ': ' + replies[0].latency + ' ms'
+                    : translate('Tested ') + servers.length + translate(' servers'), 'info');
         }
         catch (error) {
             failure(error, 'Could not refresh server results');
@@ -1244,7 +1239,7 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                 this.statCard('Provider', s.provider || 'direct'),
                 this.statCard('Selected server', server),
                 this.statCard('Public IP', s.public_ip || translate('Opt in from Settings')),
-                this.statCard('Server latency', selected.latency != null
+                this.statCard('Real Delay', selected.latency != null
                     ? selected.latency + ' ms'
                     : translate('Not tested')),
                 this.statCard('Xray service', s.xray?.running ? translate('Running') : translate('Stopped')),
@@ -1425,7 +1420,7 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
             ], filters.favorites, { 'aria-label': translate('Favorites') });
             const sort = select([
                 ['name', translate('Name')],
-                ['latency', translate('Latency')],
+                ['latency', translate('Real Delay')],
                 ['protocol', translate('Protocol')],
             ], filters.sort, { 'aria-label': translate('Sort servers') });
             const visible = () => visibleServers(servers, filters);
@@ -1462,9 +1457,7 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                                 'aria-label': translate('Favorite ') + server.name,
                                 'aria-pressed': String(!!server.favorite),
                             }),
-                            button('Test', () => {
-                                void self.perform(api.testLatency(server.id), translate('Latency test finished'));
-                            }),
+                            button('Test', () => testServers(self, [server], false)),
                         ]),
                     ]);
                 });
@@ -1477,7 +1470,7 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                             'Protocol',
                             'Subscription',
                             translate('Transport / security'),
-                            translate('Latency'),
+                            translate('Real Delay'),
                             'Availability',
                             'Actions',
                         ].map((h) => {
@@ -1509,8 +1502,8 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
             sort.addEventListener('change', update);
             subscription.addEventListener('change', update);
             favorites.addEventListener('change', update);
-            const testAll = button('Ping visible servers', () => testServers(self, visible(), false));
-            const fastest = button('Connect lowest ping in view', () => testServers(self, visible(), true));
+            const testAll = button('Test visible servers', () => testServers(self, visible(), false));
+            const fastest = button('Connect to fastest visible server', () => testServers(self, visible(), true));
             return node('main', { class: 'vpn-content' }, [
                 card('Xray servers', [
                     node('div', { class: 'vpn-filters' }, [

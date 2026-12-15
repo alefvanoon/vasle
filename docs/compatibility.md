@@ -17,7 +17,9 @@
 
 The offline guest exercised two boots, installation, upgrade and removal of signed fixture APKs, settings preservation, backup restore, and rollback after an injected failure. It also exercised LAN guard rules and measured Xray traffic through a local SOCKS hop.
 
-The guest had no external interfaces. The fixtures used disposable keys and omitted full SDK dependency metadata and default wrappers. These tests leave publisher authentication, installed LuCI and rpcd permissions, independent LAN and WAN traffic, public HTTPS, and recovery under real network failures unverified.
+A separate offline run used Xray 26.11.9-r2, real rpcd, procd and firewall4, and virtual LAN and WAN namespaces. It verified server hostname resolution, IPv4 and IPv6 LAN DNS, kill-switch drops during a crash, service respawn, firewall reload, disconnect and monitored fallback. The harness copied Vasle source files directly and used synthetic VLESS and HTTPS endpoints.
+
+The guest had no external interfaces. The fixtures used disposable keys and omitted full SDK dependency metadata and default wrappers. These tests leave publisher authentication, installed LuCI and rpcd permissions, physical LAN and WAN traffic, public HTTPS, and recovery under real network failures unverified.
 
 ### OpenWrt 25.12.6 · Filogic ARM64
 
