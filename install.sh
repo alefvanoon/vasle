@@ -6,11 +6,9 @@ set -eu
 umask 077
 
 VERSION=${VERSION:-latest}
-VASLE_REPOSITORY=${VASLE_REPOSITORY:-}
+VASLE_REPOSITORY=${VASLE_REPOSITORY:-alefvanoon/vasle}
 VASLE_RELEASE_BASE_URL=${VASLE_RELEASE_BASE_URL:-}
 VASLE_USIGN_PUBLIC_KEY=${VASLE_USIGN_PUBLIC_KEY:-}
-YES=0
-DRY_RUN=0
 REPAIR=0
 STAGED=
 ONLINE=0
@@ -26,18 +24,16 @@ usage() {
 Install Vasle on a supported OpenWrt router.
 
 Usage:
-  sh install.sh [--version VERSION] [--yes] [--repair] [--dry-run]
+  sh install.sh [--version VERSION] [--repair]
 
 Options:
   --version VERSION  Install an exact release (default: latest stable).
-  --yes              Skip the interactive confirmation prompt.
   --repair           Ask the package manager to reinstall the selected package.
-  --dry-run          Validate the local router and report the release lookup; do not install.
   --help             Show this help.
 
 Environment:
   VERSION                    Exact version; same as --version.
-  VASLE_REPOSITORY           GitHub owner/repository; must be configured by the publisher.
+  VASLE_REPOSITORY           GitHub owner/repository (default: alefvanoon/vasle).
   VASLE_RELEASE_BASE_URL     HTTPS release base URL; overrides the repository URL.
   VASLE_USIGN_PUBLIC_KEY     Optional local copy of the pinned opkg public key.
 
@@ -92,17 +88,21 @@ while [ "$#" -gt 0 ]; do
 			VERSION=$2
 			shift 2
 			;;
-		--yes|-y) YES=1; shift ;;
+		--yes|-y) shift ;; # Compatibility with existing staged callers.
 		--repair) REPAIR=1; shift ;;
-		--dry-run) DRY_RUN=1; shift ;;
 		--help|-h) usage; exit 0 ;;
 		*) fail "unknown option: $1 (use --help)" ;;
 	esac
 done
 
+say "Checking system requirements"
 valid_version "$VERSION" || fail "invalid version '$VERSION'"
 [ "$(id -u)" = 0 ] || fail "run this installer as root"
 [ -r /etc/openwrt_release ] || fail "this system does not identify itself as OpenWrt (/etc/openwrt_release missing)"
+
+if [ -z "$STAGED" ] && [ -x /etc/init.d/vasle-xray ] && /etc/init.d/vasle-xray running; then
+	fail "Vasle is running. Disconnect it in LuCI before installing."
+fi
 
 if [ -n "$STAGED" ]; then
 	[ "$(uci -q get vasle.main.provider)" = direct ] && [ "$(uci -q get vasle.main.enabled)" = 0 ] || fail "disconnect Vasle first"
@@ -127,7 +127,6 @@ if [ -n "$STAGED" ]; then
 	fi
 fi
 if { [ -z "$STAGED" ] || [ "$ONLINE" = 1 ]; } && [ -z "$VASLE_RELEASE_BASE_URL" ]; then
-	[ -n "$VASLE_REPOSITORY" ] || fail "release source is not configured; publisher must set VASLE_REPOSITORY or VASLE_RELEASE_BASE_URL"
 	case "$VASLE_REPOSITORY" in */*) ;; *) fail "VASLE_REPOSITORY must be owner/repository" ;; esac
 	REPOSITORY_OWNER=${VASLE_REPOSITORY%%/*}
 	REPOSITORY_NAME=${VASLE_REPOSITORY#*/}
@@ -172,14 +171,14 @@ else
 fi
 
 CPU_ARCH=$(uname -m 2>/dev/null || echo unknown)
-MEM_KB=$(awk '/^MemAvailable:/ { available=$2 } /^MemFree:/ { free=$2 } END { if (available) print available; else if (free) print free; else print 0 }' /proc/meminfo 2>/dev/null || echo 0)
+MEM_KB=$(awk '/^MemAvailable:/ { available=$2; seen=1 } /^MemFree:/ { free=$2 } END { if (seen) print available; else if (free) print free; else print 0 }' /proc/meminfo 2>/dev/null || echo 0)
 if [ -d /overlay ]; then STORAGE_PATH=/overlay; else STORAGE_PATH=/; fi
 FREE_KB=$(df -Pk "$STORAGE_PATH" 2>/dev/null | awk 'NR == 2 { print $4 }')
 [ -n "$FREE_KB" ] || FREE_KB=0
 
 say "OpenWrt $DIST_RELEASE, target $DIST_TARGET, CPU $CPU_ARCH, package architecture $PKG_ARCH ($PKG_MANAGER)"
 say "Available memory: ${MEM_KB} KiB; writable storage: ${FREE_KB} KiB on $STORAGE_PATH"
-say "Release manifest: $MANIFEST_URL"
+
 if [ "$PKG_MANAGER" = apk ]; then
 	if apk info -e luci-app-vasle >/dev/null 2>&1; then say "Existing Vasle package detected"; fi
 	if apk info -e luci-app-vpn-manager >/dev/null 2>&1; then say "Legacy VPN Manager package detected; migration support depends on this release"; fi
@@ -218,18 +217,7 @@ if [ -x /etc/init.d/xray ]; then
 	say 'Existing /etc/init.d/xray service detected; Vasle will not stop or modify it. Check for duplicate Xray listeners or traffic interception before enabling Vasle.'
 fi
 
-if [ "$DRY_RUN" = 1 ]; then
-	say "dry run complete; no files or services were changed"
-	exit 0
-fi
-
-if [ "$YES" != 1 ]; then
-	[ -t 0 ] || fail "non-interactive installation requires --yes"
-	printf 'Continue with the Vasle package installation? [y/N] '
-	read -r answer
-	case "$answer" in y|Y|yes|YES) ;; *) say "installation cancelled"; exit 0 ;; esac
-fi
-
+say "Checking for a compatible Vasle release for OpenWrt $DIST_RELEASE ($PKG_MANAGER)"
 fetch_asset() {
 	url=$1
 	dest=$2
@@ -254,10 +242,9 @@ fetch_asset() {
 }
 
 TMP_DIR=$(mktemp -d /tmp/vasle-install.XXXXXX) || fail "could not create a private temporary directory"
-chmod 700 "$TMP_DIR"
+chmod 700 "$TMP_DIR" || fail "cannot secure temporary directory"
 MANIFEST_FILE="$TMP_DIR/manifest.txt"
-PACKAGE_FILE="$TMP_DIR/package"
-fetch_asset "$MANIFEST_URL" "$MANIFEST_FILE" || fail "could not download a compatible release manifest; no changes were made"
+fetch_asset "$MANIFEST_URL" "$MANIFEST_FILE" || fail "cannot read $MANIFEST_NAME for Vasle $VERSION. Check release availability and the connection or staged files."
 
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 if [ "$PKG_MANAGER" = opkg ] || [ "$ONLINE" = 1 ]; then
@@ -289,7 +276,7 @@ M_SHA256=$(manifest_value sha256) || fail "manifest has missing or duplicate SHA
 M_MIN_FREE=$(manifest_value min_free_kb) || fail "manifest has missing or duplicate minimum storage field"
 M_MIN_MEM=$(manifest_value min_mem_kb) || fail "manifest has missing or duplicate minimum memory field"
 
-valid_version "$M_VERSION" || fail "manifest contains an invalid version"
+[ "$M_VERSION" != latest ] && valid_version "$M_VERSION" || fail "manifest contains an invalid version"
 [ "$VERSION" = latest ] || [ "$VERSION" = "$M_VERSION" ] || fail "manifest version does not match requested version"
 [ "$M_RELEASE" = "$DIST_RELEASE" ] || fail "release manifest is for OpenWrt $M_RELEASE, not $DIST_RELEASE"
 [ "$M_MANAGER" = "$PKG_MANAGER" ] || fail "release manifest uses $M_MANAGER, not $PKG_MANAGER"
@@ -306,8 +293,8 @@ esac
 [ "${#M_SHA256}" -eq 64 ] || fail "manifest SHA-256 must contain 64 hexadecimal characters"
 case "$M_MIN_FREE" in ''|*[!0-9]*) fail "manifest minimum storage is invalid" ;; esac
 case "$M_MIN_MEM" in ''|*[!0-9]*) fail "manifest minimum memory is invalid" ;; esac
-[ "$FREE_KB" -ge "$M_MIN_FREE" ] || fail "insufficient writable storage (need ${M_MIN_FREE} KiB, have ${FREE_KB} KiB)"
-[ "$MEM_KB" -ge "$M_MIN_MEM" ] || fail "insufficient available memory (need ${M_MIN_MEM} KiB, have ${MEM_KB} KiB)"
+[ "$FREE_KB" -ge "$M_MIN_FREE" ] || fail "insufficient writable storage (need ${M_MIN_FREE} KiB, have ${FREE_KB} KiB). Free space on $STORAGE_PATH and retry."
+[ "$MEM_KB" -ge "$M_MIN_MEM" ] || fail "insufficient available memory (need ${M_MIN_MEM} KiB, have ${MEM_KB} KiB). Free memory and retry."
 
 case "$PKG_MANAGER:$M_PACKAGE" in
 	apk:luci-app-vasle_"${M_VERSION}"-openwrt-"${DIST_RELEASE}"_all.apk|opkg:luci-app-vasle_"${M_VERSION}"-openwrt-"${DIST_RELEASE}"_all.ipk) ;;
@@ -329,28 +316,34 @@ if [ -n "$STAGED" ]; then
 	[ "$XRAY_INSTALLED" = 1 ] || fail "app changes require package-managed Xray"
 fi
 PACKAGE_URL=$(printf '%s/%s' "${MANIFEST_URL%/*}" "$M_PACKAGE")
+say "Retrieving and verifying $M_PACKAGE"
 fetch_asset "$PACKAGE_URL" "$PACKAGE_FILE" || fail "package download failed; no package was installed"
 ACTUAL_SHA256=$(sha256sum "$PACKAGE_FILE" | awk '{ print $1 }')
 [ "$(printf '%s' "$ACTUAL_SHA256" | tr 'A-F' 'a-f')" = "$(printf '%s' "$M_SHA256" | tr 'A-F' 'a-f')" ] || fail "package checksum mismatch; refusing installation"
 
-if [ -z "$STAGED" ]; then say "Refreshing $PKG_MANAGER package indexes to resolve Xray and kernel dependencies"; fi
 if [ "$PKG_MANAGER" = apk ]; then
 	APK_KEYS="$TMP_DIR/keys"
-	mkdir "$APK_KEYS"
+	mkdir "$APK_KEYS" || fail "cannot create temporary keyring"
 	fetch_asset "${MANIFEST_URL%/*}/vasle-apk.pem" "$APK_KEYS/vasle-apk.pem" || fail "could not download APK key"
 	[ "$(sha256sum "$APK_KEYS/vasle-apk.pem" | awk '{print $1}')" = af86fd8c0360b36f2c483bb32aece4592047aba6522169b8f4c52a8f9ed4ac3a ] || fail "unexpected APK key"
 	apk verify --keys-dir "$APK_KEYS" "$PACKAGE_FILE" || fail "publisher APK signature verification failed"
-	if [ -n "$STAGED" ]; then
-		apk adbdump "$PACKAGE_FILE" >"$TMP_DIR/info" || fail "cannot read APK metadata"
-		grep -Fxq '  name: luci-app-vasle' "$TMP_DIR/info" &&
-			awk -v v="$M_VERSION" '/^  version: / { sub(/-r[0-9]+$/, "", $2); if ($2 == v) ok=1 } END { exit !ok }' "$TMP_DIR/info" || fail "APK metadata mismatch"
-	else
+	apk adbdump "$PACKAGE_FILE" >"$TMP_DIR/info" || fail "cannot read APK metadata"
+	grep -Fxq '  name: luci-app-vasle' "$TMP_DIR/info" &&
+		grep -Fxq '  arch: noarch' "$TMP_DIR/info" &&
+		awk -v v="$M_VERSION" '/^  version: / { sub(/-r[0-9]+$/, "", $2); if ($2 == v) ok=1 } END { exit !ok }' "$TMP_DIR/info" || fail "APK metadata mismatch"
+fi
+
+if [ -z "$STAGED" ]; then
+	say "Refreshing $PKG_MANAGER indexes and checking dependencies"
+	if [ "$PKG_MANAGER" = apk ]; then
 		# Only add system keys after authenticating the local package independently.
 		cp -L /etc/apk/keys/* "$APK_KEYS/" || fail "could not copy trusted feed keys"
 		apk update || fail "could not refresh trusted APK package indexes; no package was installed"
+		apk --simulate --keys-dir "$APK_KEYS" add "$PACKAGE_FILE" || fail "APK cannot resolve installation. Check the errors above and your OpenWrt feeds."
+	else
+		opkg update || fail "could not refresh trusted opkg package indexes; no package was installed"
+		opkg --noaction install "$PACKAGE_FILE" || fail "opkg cannot resolve installation. Check the errors above and your OpenWrt feeds."
 	fi
-elif [ -z "$STAGED" ]; then
-	opkg update || fail "could not refresh trusted opkg package indexes; no package was installed"
 fi
 
 backup_path() {
@@ -360,11 +353,11 @@ backup_path() {
 		fail "refusing to back up a symbolic-link settings path"
 	fi
 	backup_path="$BACKUP_DIR$source_path"
-	mkdir -p "$(dirname "$backup_path")"
+	mkdir -p "$(dirname "$backup_path")" || fail "cannot create backup directory"
 	if [ -d "$source_path" ]; then
-		cp -Rp "$source_path" "$backup_path"
+		cp -Rp "$source_path" "$backup_path" || fail "cannot back up $source_path. Check free space and permissions."
 	else
-		cp -p "$source_path" "$backup_path"
+		cp -p "$source_path" "$backup_path" || fail "cannot back up $source_path. Check free space and permissions."
 	fi
 }
 
@@ -389,11 +382,9 @@ restore_existing_settings() {
 if [ -L /root/vasle-backups ]; then
 	fail "refusing to store settings backups through a symbolic link"
 fi
-mkdir -p /root/vasle-backups
-chmod 700 /root/vasle-backups
+mkdir -p /root/vasle-backups && chmod 700 /root/vasle-backups || fail "cannot prepare /root/vasle-backups"
 BACKUP_DIR="/root/vasle-backups/install-$(date +%Y%m%d%H%M%S)-$$"
-mkdir "$BACKUP_DIR"
-chmod 700 "$BACKUP_DIR"
+mkdir "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR" || fail "cannot prepare $BACKUP_DIR"
 for path in /etc/config/vasle /etc/config/vpn_manager /etc/vasle /etc/vpn-manager; do
 	backup_path "$path"
 done
@@ -422,9 +413,9 @@ fi || {
 	fail "package manager installation failed; existing settings were restored where possible; backup: $BACKUP_DIR"
 }
 INSTALL_TRANSACTION=0
-if [ -n "$STAGED" ]; then
-	[ "$(cat /usr/share/vasle/VERSION)" = "$M_VERSION" ] || fail "installed version mismatch; inspect the package manager and $BACKUP_DIR"
-fi
+say "Verifying installation"
+[ "$(cat /usr/share/vasle/VERSION 2>/dev/null)" = "$M_VERSION" ] && [ -x /usr/bin/vasle ] ||
+	fail "installed version mismatch or missing Vasle CLI. Inspect $PKG_MANAGER and $BACKUP_DIR before retrying."
 
 if [ -e /etc/config/vpn_manager ] || [ -e /etc/vpn-manager/data.json ]; then
 	MIGRATION_STATUS=$(cat /etc/vasle/migration-status 2>/dev/null || true)
@@ -436,6 +427,6 @@ if [ -e /etc/config/vpn_manager ] || [ -e /etc/vpn-manager/data.json ]; then
 	fi
 fi
 
-say "Vasle $M_VERSION package installation completed"
+say "Installed Vasle $M_VERSION successfully"
 say "Open LuCI and navigate to Services → Vasle. Traffic interception remains off until explicitly enabled."
 say "Settings backup: $BACKUP_DIR"

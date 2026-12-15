@@ -25,7 +25,7 @@ test('installer help is available without root or router access', () => {
   const result = runInstaller(['--help']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /--version VERSION/);
-  assert.match(result.stdout, /--dry-run/);
+  assert.doesNotMatch(result.stdout, /--dry-run|--yes/);
 });
 
 test('installer rejects malformed pinned versions before environment changes', () => {
@@ -35,7 +35,7 @@ test('installer rejects malformed pinned versions before environment changes', (
 });
 
 test('installer rejects non-HTTPS release sources', () => {
-  const result = runInstaller(['--dry-run'], {
+  const result = runInstaller([], {
     VASLE_RELEASE_BASE_URL: 'http://example.invalid/releases',
   });
   assert.notEqual(result.status, 0);
@@ -48,7 +48,7 @@ test('installer rejects non-HTTPS release sources', () => {
 });
 
 test('installer refuses unsupported host operating systems before downloads or writes', () => {
-  const result = runInstaller(['--dry-run'], {PATH: '/usr/bin:/bin'});
+  const result = runInstaller([], {PATH: '/usr/bin:/bin'});
   assert.notEqual(result.status, 0);
   if (process.getuid?.() === 0) {
     assert.match(result.stderr, /OpenWrt/);
@@ -100,9 +100,8 @@ test('installer HTTPS fetches have finite connection and request timeouts', () =
   assert.doesNotMatch(installer, /--no-check-certificate|--insecure/);
 });
 
-test('installer does not invent a repository owner and blocks unverifiable opkg artifacts', () => {
-  assert.match(installer, /release source is not configured/);
-  assert.doesNotMatch(installer, /alefvanoon\/vasle/);
+test('installer defaults to the documented publisher and requires authenticated packages', () => {
+  assert.match(installer, /alefvanoon\/vasle/);
   assert.match(installer, /usign -V -m/);
   assert.match(installer, /apk verify --keys-dir/);
   for (const key of ['vasle-usign.pub', 'vasle-apk.pub']) {
@@ -258,7 +257,7 @@ test('README pins the release installer and previews before installation', () =>
   assert.ok(preview.trim().endsWith(command + ' --dry-run'));
   assert.equal(install.trim(), command);
   for (const script of commands) {
-    const check = spawnSync('sh', ['-n'], {input: script, encoding: 'utf8'});
+    const check = spawnSync('sh', ['-nc', script], {encoding: 'utf8'});
     assert.equal(check.status, 0, check.stderr);
   }
 });
