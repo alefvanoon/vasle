@@ -95,7 +95,9 @@ function status() {
 	let startedAt = cfg.started_at;
 	let health = cfg.monitor ? readJson('/var/run/vasle/health.json', {}) : {};
 	let ipCache = readJson('/tmp/vasle-public-ip.json', {});
-	let packageState = privateTempDirectoryReady() ? trim(readfile(PRIVATE_TMP_DIR + '/package-state') || '') : '';
+	let privateReady = privateTempDirectoryReady();
+	let app = privateReady ? readJson(PRIVATE_TMP_DIR + '/app-update.json', {}) : {};
+	let packageState = privateReady ? trim(readfile(PRIVATE_TMP_DIR + '/package-state') || '') : '';
 	let publicIP = null;
 	if (cfg.public_ip) {
 		if (ipCache.expires > time())
@@ -109,6 +111,10 @@ function status() {
 	if (publicIP && !match(publicIP, /^[0-9a-fA-F:.]{3,45}$/)) publicIP = null;
 	return {
 		provider: cfg.provider,
+		app_version: trim(readfile('/usr/share/vasle/VERSION') || ''),
+		app_updates: cfg.app_updates,
+		app_prereleases: cfg.app_prereleases,
+		app_release: { status: app?.status, version: app?.version, checked: app?.checked },
 		package_state: packageState in [ 'running', 'complete', 'failed' ] ? packageState : null,
 		strict_dns: cfg.strict_dns,
 		kill_switch: cfg.kill_switch,

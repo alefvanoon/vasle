@@ -19,7 +19,8 @@ Commands:
   version            Show the installed Vasle package version
   backup             Create a protected configuration backup
   check-backup FILE  Check archive paths and structure without extracting
-  check-update       Check Vasle update availability (not available in this prerelease)
+  check-update       Check GitHub for a compatible Vasle release
+  update --online    Install the latest compatible signed Vasle release
   update             Install the staged signed Vasle update
   update xray        Update Xray Core (not available in this prerelease)
   rollback           Install the staged signed older Vasle version
@@ -165,17 +166,22 @@ case "$command_name" in
 		[ "$#" -eq 0 ] || fail 'backup does not accept arguments'
 		backup
 		;;
-	check-update)
-		[ "$#" -eq 0 ] || fail 'check-update does not accept arguments'
-		fail 'software update checks are not implemented in this prerelease'
-		;;
-	update|rollback)
+	check-update|scheduled-update|update-online|update|rollback)
+		if [ "$command_name" = update ] && [ "${1:-}" = --online ]; then
+			command_name=update-online
+			shift
+		fi
 		[ "$#" -eq 0 ] || fail 'app changes do not update Xray'
 		[ -f /usr/share/vasle/install.sh ] || fail 'installed package helper missing'
 		work=$(mktemp -d /tmp/vasle-package.XXXXXX) || fail 'could not prepare package change'
 		trap 'rm -rf "$work"' EXIT
 		cp /usr/share/vasle/install.sh "$work/installer"
 		cd "$work"
+		case "$command_name" in
+			check-update|scheduled-update|update-online)
+				ucode /usr/share/vasle/app-update.uc "$command_name" || fail 'online update failed or another update is running'
+				exit 0 ;;
+		esac
 		export VASLE_PACKAGE_ACTION="$command_name"
 		ucode -e '
 			import { open } from "fs";

@@ -11,6 +11,8 @@ function settings() {
 		fallback: c.get('vasle', 'main', 'fallback') || '',
 		proxy_router: c.get('vasle', 'main', 'proxy_router') == '1',
 		refresh_hours: +(c.get('vasle', 'main', 'refresh_hours') || 6),
+		app_updates: c.get('vasle', 'main', 'app_updates') || 'manual',
+		app_prereleases: c.get('vasle', 'main', 'app_prereleases') == '1',
 		auto_update: c.get('vasle', 'main', 'auto_update') == '1',
 		public_ip: c.get('vasle', 'main', 'public_ip') == '1',
 		started_at: +(c.get('vasle', 'main', 'started_at') || 0)

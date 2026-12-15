@@ -13,6 +13,7 @@ YES=0
 DRY_RUN=0
 REPAIR=0
 STAGED=
+ONLINE=0
 TMP_DIR=
 BACKUP_DIR=
 INSTALL_TRANSACTION=0
@@ -77,7 +78,13 @@ trap 'on_signal TERM' TERM
 
 while [ "$#" -gt 0 ]; do
 	case "$1" in
+		--online-update)
+			[ -z "$STAGED" ] || fail "conflicting package actions"
+			STAGED=update
+			ONLINE=1
+			shift ;;
 		--staged)
+			[ -z "$STAGED" ] || fail "conflicting package actions"
 			case "${2:-}" in update|rollback) STAGED=$2 ;; *) fail "expected update or rollback" ;; esac
 			shift 2 ;;
 		--version)
@@ -108,13 +115,18 @@ if [ -n "$STAGED" ]; then
 	if [ -f /tmp/vasle-tmp/refresh.json ]; then
 		[ "$(jsonfilter -i /tmp/vasle-tmp/refresh.json -e '@.running')" = false ] || fail "finish subscription updates first"
 	fi
-	STAGE_DIR="/root/vasle-releases/$STAGED"
-	for path in /root/vasle-releases "$STAGE_DIR"; do
-		[ -d "$path" ] && [ ! -L "$path" ] && [ "$(stat -c '%u:%a' "$path")" = 0:700 ] || fail "expected private root-owned directory $path"
-	done
 	VASLE_USIGN_PUBLIC_KEY=
 	VASLE_RELEASE_BASE_URL=
-elif [ -z "$VASLE_RELEASE_BASE_URL" ]; then
+	if [ "$ONLINE" = 1 ]; then
+		[ "$VERSION" != latest ] || fail "online updates require an exact version"
+	else
+		STAGE_DIR="/root/vasle-releases/$STAGED"
+		for path in /root/vasle-releases "$STAGE_DIR"; do
+			[ -d "$path" ] && [ ! -L "$path" ] && [ "$(stat -c '%u:%a' "$path")" = 0:700 ] || fail "expected private root-owned directory $path"
+		done
+	fi
+fi
+if { [ -z "$STAGED" ] || [ "$ONLINE" = 1 ]; } && [ -z "$VASLE_RELEASE_BASE_URL" ]; then
 	[ -n "$VASLE_REPOSITORY" ] || fail "release source is not configured; publisher must set VASLE_REPOSITORY or VASLE_RELEASE_BASE_URL"
 	case "$VASLE_REPOSITORY" in */*) ;; *) fail "VASLE_REPOSITORY must be owner/repository" ;; esac
 	REPOSITORY_OWNER=${VASLE_REPOSITORY%%/*}
@@ -123,7 +135,7 @@ elif [ -z "$VASLE_RELEASE_BASE_URL" ]; then
 	case "$REPOSITORY_OWNER$REPOSITORY_NAME" in *[!A-Za-z0-9_.-]*|*/*) fail "invalid VASLE_REPOSITORY" ;; esac
 	VASLE_RELEASE_BASE_URL="https://github.com/$VASLE_REPOSITORY/releases"
 fi
-if [ -z "$STAGED" ]; then
+if [ -z "$STAGED" ] || [ "$ONLINE" = 1 ]; then
 case "$VASLE_RELEASE_BASE_URL" in
 	https://*) ;;
 	*) fail "release base URL must use HTTPS" ;;
@@ -151,7 +163,7 @@ fi
 [ -n "$PKG_ARCH" ] || fail "could not determine package architecture"
 
 MANIFEST_NAME="vasle-manifest-${PKG_MANAGER}-${DIST_RELEASE}.txt"
-if [ -n "$STAGED" ]; then
+if [ -n "$STAGED" ] && [ "$ONLINE" = 0 ]; then
 	MANIFEST_URL="$STAGE_DIR/$MANIFEST_NAME"
 elif [ "$VERSION" = latest ]; then
 	MANIFEST_URL="$VASLE_RELEASE_BASE_URL/latest/download/$MANIFEST_NAME"
@@ -221,6 +233,10 @@ fi
 fetch_asset() {
 	url=$1
 	dest=$2
+	if [ "$ONLINE" = 1 ]; then
+		curl -q -fsSL --max-redirs 5 --connect-timeout 10 --max-time 60 --max-filesize 4194304 --proto '=https' --proto-redir '=https' --output "$dest" "$url"
+		return $?
+	fi
 	if [ -n "$STAGED" ]; then
 		local_file="$STAGE_DIR/${url##*/}"
 		[ -f "$local_file" ] && [ ! -L "$local_file" ] && [ "$(stat -c '%u:%a' "$local_file")" = 0:600 ] || return 1
@@ -244,7 +260,7 @@ PACKAGE_FILE="$TMP_DIR/package"
 fetch_asset "$MANIFEST_URL" "$MANIFEST_FILE" || fail "could not download a compatible release manifest; no changes were made"
 
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
-if [ "$PKG_MANAGER" = opkg ]; then
+if [ "$PKG_MANAGER" = opkg ] || [ "$ONLINE" = 1 ]; then
 	if [ -z "$VASLE_USIGN_PUBLIC_KEY" ]; then
 		VASLE_USIGN_PUBLIC_KEY="$TMP_DIR/vasle-usign.pub"
 		fetch_asset "${MANIFEST_URL%/*}/vasle-usign.pub" "$VASLE_USIGN_PUBLIC_KEY" || fail "could not download usign key"

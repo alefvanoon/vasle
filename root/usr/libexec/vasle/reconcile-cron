@@ -7,6 +7,8 @@ MARKER='# vasle subscription refresh'
 mkdir -p /etc/crontabs
 TMP=$(mktemp /etc/crontabs/.root.vasle.XXXXXX)
 trap 'rm -f "$TMP"' EXIT HUP INT TERM
+APP=$(uci -q get vasle.main.app_updates || echo manual)
+case "$APP" in check|install) ;; *) APP=manual ;; esac
 MONITOR=$(uci -q get vasle.main.monitor || echo 0)
 HOURS=$(uci -q get vasle.main.refresh_hours || echo 6)
 ENABLED=$(uci -q get vasle.main.auto_update || echo 0)
@@ -28,6 +30,7 @@ if [ -f "$CRON" ]; then
 			pending = ""
 			pending_marker = ""
 		}
+		if ($0 ~ /# vasle app update$/ && $0 ~ /[/]usr[/]bin[/]vasle scheduled-update /) next
 		if ($0 ~ /# vasle tunnel health$/ && $0 ~ /luci[.]vasle healthCheck /) next
 		if (is_refresh($0, "vasle") && $0 ~ /# vasle subscription refresh$/) next
 		if (is_refresh($0, "vpn_manager") && $0 ~ /# vpn-manager subscription refresh$/) next
@@ -39,6 +42,10 @@ if [ -f "$CRON" ]; then
 	' "$CRON" >"$TMP"
 else
 	: >"$TMP"
+fi
+
+if [ "$APP" != manual ]; then
+	printf '%s\n' '37 4 * * * /usr/bin/vasle scheduled-update >/dev/null 2>&1 # vasle app update' >>"$TMP"
 fi
 
 if [ "$MONITOR" = 1 ]; then
@@ -57,7 +64,7 @@ fi
 if [ -f "$CRON" ] && cmp -s "$CRON" "$TMP"; then
 	rm -f "$TMP"
 	trap - EXIT HUP INT TERM
-	if [ "$MONITOR" = 1 ] || [ "$ENABLED" = 1 ]; then
+	if [ "$MONITOR" = 1 ] || [ "$ENABLED" = 1 ] || [ "$APP" != manual ]; then
 		/etc/init.d/cron running >/dev/null 2>&1 || {
 			/etc/init.d/cron restart >/dev/null 2>&1 || exit 1
 			/etc/init.d/cron running >/dev/null 2>&1 || exit 1

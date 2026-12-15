@@ -168,6 +168,8 @@ function settings() {
 		fallback: c.get('vasle', 'main', 'fallback') || '',
 		proxy_router: c.get('vasle', 'main', 'proxy_router') == '1',
 		refresh_hours: +(c.get('vasle', 'main', 'refresh_hours') || 6),
+		app_updates: c.get('vasle', 'main', 'app_updates') || 'manual',
+		app_prereleases: c.get('vasle', 'main', 'app_prereleases') == '1',
 		auto_update: c.get('vasle', 'main', 'auto_update') == '1',
 		public_ip: c.get('vasle', 'main', 'public_ip') == '1',
 		started_at: +(c.get('vasle', 'main', 'started_at') || 0)
@@ -1641,7 +1643,9 @@ function status() {
 	let startedAt = cfg.started_at;
 	let health = cfg.monitor ? readJson('/var/run/vasle/health.json', {}) : {};
 	let ipCache = readJson('/tmp/vasle-public-ip.json', {});
-	let packageState = privateTempDirectoryReady() ? trim(readfile(PRIVATE_TMP_DIR + '/package-state') || '') : '';
+	let privateReady = privateTempDirectoryReady();
+	let app = privateReady ? readJson(PRIVATE_TMP_DIR + '/app-update.json', {}) : {};
+	let packageState = privateReady ? trim(readfile(PRIVATE_TMP_DIR + '/package-state') || '') : '';
 	let publicIP = null;
 	if (cfg.public_ip) {
 		if (ipCache.expires > time())
@@ -1655,6 +1659,10 @@ function status() {
 	if (publicIP && !match(publicIP, /^[0-9a-fA-F:.]{3,45}$/)) publicIP = null;
 	return {
 		provider: cfg.provider,
+		app_version: trim(readfile('/usr/share/vasle/VERSION') || ''),
+		app_updates: cfg.app_updates,
+		app_prereleases: cfg.app_prereleases,
+		app_release: { status: app?.status, version: app?.version, checked: app?.checked },
 		package_state: packageState in [ 'running', 'complete', 'failed' ] ? packageState : null,
 		strict_dns: cfg.strict_dns,
 		kill_switch: cfg.kill_switch,
@@ -2303,6 +2311,28 @@ function healthCheck() {
 	return saveJson(path, state) ? { result: true } : { error: 'Could not record tunnel health' };
 }
 
+function setPackageUpdates(request) {
+	let mode = request.args?.mode, previews = request.args?.prereleases;
+	if (!(mode in [ 'manual', 'check', 'install' ]) || type(previews) != 'bool')
+		return { error: 'Invalid Vasle update settings' };
+	let previous = settings();
+	function save(value, include) {
+		let c = cursor();
+		return c.set('vasle', 'main', 'app_updates', value) &&
+			c.set('vasle', 'main', 'app_prereleases', include ? '1' : '0') && c.commit('vasle');
+	}
+	if (!save(mode, previews))
+		return { error: 'Could not save Vasle update settings' };
+	if (system('/usr/libexec/vasle/reconcile-cron') != 0) {
+		if (!save(previous.app_updates, previous.app_prereleases) || system('/usr/libexec/vasle/reconcile-cron') != 0)
+			return { error: 'Check Vasle update settings and cron. Schedule recovery failed.' };
+		return { error: 'Could not activate the Vasle update schedule. Previous settings restored.' };
+	}
+	if (previous.app_prereleases != previews && privateTempDirectoryReady())
+		unlink(PRIVATE_TMP_DIR + '/app-update.json');
+	return { result: true };
+}
+
 function setTunnelStats(request) {
 	let enabled = request.args.enabled;
 	if (type(enabled) != 'bool')
@@ -2431,22 +2461,27 @@ function firefoxSelectLocation(request) {
 
 function packageChange(request) {
 	let action = request.args?.action;
-	if (!(action in [ 'update', 'rollback' ]))
+	let staged = action in [ 'update', 'rollback' ];
+	if (!staged && !(action in [ 'check-update', 'update-online' ]))
 		return { error: 'Invalid package action' };
 	let cfg = settings();
-	if (cfg.provider != 'direct' || cfg.enabled || managedXrayRunning() || transparentState().state != 'inactive')
+	if (action != 'check-update' && (cfg.provider != 'direct' || cfg.enabled || managedXrayRunning() || transparentState().state != 'inactive'))
 		return { error: 'Disconnect Vasle before changing packages' };
 	if (!privateTempDirectoryReady())
 		return { error: 'Cannot prepare private package status' };
-	let dir = lstat('/root/vasle-releases/' + action);
-	if (!dir || dir.type != 'directory' || dir.uid != 0 || dir.mode != 448)
-		return { error: 'Stage a signed release in a private directory first' };
+	if (staged) {
+		let dir = lstat('/root/vasle-releases/' + action);
+		if (!dir || dir.type != 'directory' || dir.uid != 0 || dir.mode != 448)
+			return { error: 'Stage a signed release in a private directory first' };
+	}
 	let state = PRIVATE_TMP_DIR + '/package-state';
 	let info = lstat(state);
 	if (info && trim(readfile(state) || '') == 'running' && time() - info.mtime < 600)
 		return { error: 'A package change is already running' };
 	if (!atomicWrite(state, 'running'))
 		return { error: 'Cannot record package change' };
+	if (staged)
+		unlink(PRIVATE_TMP_DIR + '/app-update.json');
 	// The package hook reloads rpcd. Run the fixed CLI operation independently.
 	if (system(`(trap '' HUP; umask 077; if /usr/bin/vasle ${shellquote(action)}; then result=complete; else result=failed; fi; echo "$result" >${shellquote(state)}) </dev/null >/dev/null 2>&1 &`) != 0) {
 		unlink(state);
@@ -2501,6 +2536,7 @@ const methods = {
 	setRouterProxy: { args: { enabled: true }, call: setRouterProxy },
 	setPublicIp: { args: { enabled: true }, call: setPublicIp },
 	setTunnelStats: { args: { enabled: false }, call: setTunnelStats },
+	setPackageUpdates: { args: { mode: '', prereleases: false }, call: setPackageUpdates },
 	packageChange: { args: { action: '' }, call: packageChange },
 	setAutoUpdate: { args: { enabled: true, hours: 0 }, call: setAutoUpdate },
 	testLatency: { args: { id: '' }, call: testLatency },
@@ -2521,7 +2557,7 @@ for (let name in [
 	'healthCheck', 'setRouterProxy', 'saveXrayOptions', 'saveXrayRoutingRule',
 	'firefoxPower', 'firefoxSelectLocation', 'saveSubscription', 'deleteSubscription',
 	'replaceServers', 'setFavorite', 'addManualServer', 'testLatency', 'setAutoUpdate',
-	'setPublicIp', 'setTunnelStats', 'refreshAll', 'refreshSubscription', 'commitRefresh'
+	'setPublicIp', 'setTunnelStats', 'setPackageUpdates', 'refreshAll', 'refreshSubscription', 'commitRefresh'
 ])
 	methods[name].call = exclusiveOperation(methods[name].call);
 

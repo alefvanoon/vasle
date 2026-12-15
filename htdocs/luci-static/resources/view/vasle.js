@@ -20,8 +20,29 @@ const persian = {
     'Package change failed. Check the installed version.': 'تغییر بسته ناموفق بود. نسخه نصب‌شده را بررسی کنید.',
     'Install the staged Vasle update?': 'به‌روزرسانی آماده وصله نصب شود؟',
     'Install the staged older Vasle package?': 'بسته قدیمی‌تر وصله نصب شود؟',
-    'Request accepted. Reopen Settings to check the result.': 'درخواست پذیرفته شد. برای مشاهده نتیجه تنظیمات را دوباره باز کنید.',
-    'Disconnect first. An administrator must stage a signed release. LuCI may reload.': 'ابتدا اتصال را قطع کنید. مدیر باید نسخه امضاشده را آماده کند. ممکن است LuCI دوباره بارگیری شود.',
+    'Request accepted. Settings will show the result.': 'درخواست پذیرفته شد. نتیجه در تنظیمات نمایش داده می‌شود.',
+    'Installed version: {0}': 'نسخه نصب‌شده: {0}',
+    'Checking GitHub…': 'در حال بررسی گیت‌هاب…',
+    'No newer compatible release.': 'نسخه سازگار جدیدتری وجود ندارد.',
+    'No compatible release found for this channel.': 'در این کانال نسخه سازگاری یافت نشد.',
+    'Vasle {0} is available.': 'وصله {0} در دسترس است.',
+    'Vasle {0} is available. Installation deferred until idle.': 'وصله {0} در دسترس است. نصب به زمان آزاد بودن روتر موکول شد.',
+    'Installing Vasle {0}…': 'در حال نصب وصله {0}…',
+    'Installed Vasle {0}.': 'وصله {0} نصب شد.',
+    'Update failed. Check dependencies, storage and the installed version.': 'به‌روزرسانی ناموفق بود. وابستگی‌ها، فضای ذخیره‌سازی و نسخه نصب‌شده را بررسی کنید.',
+    'Could not check GitHub for updates.': 'بررسی به‌روزرسانی در گیت‌هاب ناموفق بود.',
+    'Manual only': 'فقط دستی',
+    'Check daily': 'بررسی روزانه',
+    'Install daily when disconnected': 'نصب روزانه در صورت قطع اتصال',
+    'Vasle updates': 'به‌روزرسانی وصله',
+    'Include GitHub prereleases': 'شامل نسخه‌های آزمایشی گیت‌هاب',
+    'Daily checks run at 04:37 router time. Installations require Direct mode and may reload LuCI. Xray and subscriptions are unchanged.': 'بررسی روزانه ساعت ۰۴:۳۷ به وقت روتر انجام می‌شود. نصب به حالت مستقیم نیاز دارد و ممکن است LuCI را دوباره بارگیری کند. Xray و اشتراک‌ها تغییری نمی‌کنند.',
+    'Save update settings': 'ذخیره تنظیمات به‌روزرسانی',
+    'Allow automatic installation of signed Vasle releases while disconnected?': 'نصب خودکار نسخه‌های امضاشده وصله هنگام قطع اتصال مجاز باشد؟',
+    'Update settings saved': 'تنظیمات به‌روزرسانی ذخیره شد',
+    'Check for updates': 'بررسی به‌روزرسانی',
+    'Update from GitHub': 'به‌روزرسانی از گیت‌هاب',
+    'Install the newest compatible signed Vasle release from GitHub? LuCI may reload.': 'جدیدترین نسخه سازگار امضاشده وصله از گیت‌هاب نصب شود؟ ممکن است LuCI دوباره بارگیری شود.',
     Overview: 'نمای کلی',
     Subscriptions: 'اشتراک‌ها',
     'Xray Servers': 'سرورهای Xray',
@@ -559,6 +580,7 @@ function createApi(rpc) {
         setRouterProxy: call('setRouterProxy', 'enabled'),
         setPublicIp: call('setPublicIp', 'enabled'),
         setTunnelStats: call('setTunnelStats', 'enabled'),
+        setPackageUpdates: call('setPackageUpdates', 'mode', 'prereleases'),
         packageChange: call('packageChange', 'action'),
         setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),
         internetTest: call('internetTest'),
@@ -649,16 +671,18 @@ function createActions(api, ui, { text, button, node }, notify, translate, profi
             Math.random().toString(36).slice(2, 10));
     }
     function changePackage(action) {
-        const prompt = action === 'update'
-            ? 'Install the staged Vasle update?'
-            : 'Install the staged older Vasle package?';
-        if (!confirm(translate(prompt)))
+        const prompt = action === 'update-online'
+            ? 'Install the newest compatible signed Vasle release from GitHub? LuCI may reload.'
+            : action === 'update'
+                ? 'Install the staged Vasle update?'
+                : 'Install the staged older Vasle package?';
+        if (action !== 'check-update' && !confirm(translate(prompt)))
             return;
         return api
             .packageChange(action)
             .then((result) => {
             assertRpcSuccess(result);
-            notify(translate('Request accepted. Reopen Settings to check the result.'));
+            notify(translate('Request accepted. Settings will show the result.'));
         })
             .catch((error) => notify(error.message || translate('Operation failed'), 'error'));
     }
@@ -981,6 +1005,33 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
         return `${provider} · ${label} · ${last.completed - last.failed}/${last.total} ${translate('updated')} · ${last.failed} ${translate('failed')}`;
     }
     const { navigation, node, text, button, input, select, field, card, routingValue, activeRoutingRule, } = components(element, translate);
+    function packageSummary(s) {
+        const info = s.app_release;
+        const version = info?.version || '';
+        const messages = {
+            checking: translate('Checking GitHub…'),
+            current: translate('No newer compatible release.'),
+            unavailable: translate('No compatible release found for this channel.'),
+            available: translate('Vasle {0} is available.', version),
+            deferred: translate('Vasle {0} is available. Installation deferred until idle.', version),
+            installing: translate('Installing Vasle {0}…', version),
+            installed: translate('Installed Vasle {0}.', version),
+            install_failed: translate('Update failed. Check dependencies, storage and the installed version.'),
+            check_failed: translate('Could not check GitHub for updates.'),
+        };
+        const summary = [translate('Installed version: {0}', s.app_version || '—')];
+        if (info?.status && messages[info.status])
+            summary.push(messages[info.status]);
+        if (info?.checked)
+            summary.push(new Date(info.checked * 1000).toLocaleString());
+        if (s.package_state === 'running' && !info?.status)
+            summary.push(translate('Package change running'));
+        if (s.package_state === 'failed' && !info?.status)
+            summary.push(translate('Package change failed. Check the installed version.'));
+        if (s.package_state === 'complete' && !info?.status)
+            summary.push(translate('Package change completed'));
+        return summary.join(' · ');
+    }
     function notify(message, type) {
         ui.addNotification(null, text('p', message), type || 'info');
     }
@@ -1039,6 +1090,8 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                 self.lastRefresh = new Date().toLocaleTimeString();
                 if (self.statusBadge)
                     self.statusBadge.textContent = providerLabel(status);
+                if (self.tab === 'Settings' && self.packageProgress)
+                    self.packageProgress.textContent = packageSummary(status);
                 if (self.tab === 'Firefox VPN') {
                     const requestId = self.signInId;
                     return Promise.all([
@@ -1680,16 +1733,29 @@ function createView({ translate, actions, visibleServers, view, ui, poll, profil
                 ['12', translate('Every 12 hours')],
                 ['24', translate('Daily')],
             ], String(s.refresh_hours || 6));
+            const schedule = select([
+                ['manual', translate('Manual only')],
+                ['check', translate('Check daily')],
+                ['install', translate('Install daily when disconnected')],
+            ], s.app_updates || 'manual');
+            const previews = toggle(s.app_prereleases);
+            this.packageProgress = node('p', { 'aria-live': 'polite' }, [
+                packageSummary(s),
+            ]);
             return node('main', { class: 'vpn-content' }, [
                 card('Vasle package', [
-                    text('p', translate('Disconnect first. An administrator must stage a signed release. LuCI may reload.'), 'vpn-muted'),
-                    text('p', s.package_state === 'running'
-                        ? translate('Package change running')
-                        : s.package_state === 'complete'
-                            ? translate('Package change completed')
-                            : s.package_state === 'failed'
-                                ? translate('Package change failed. Check the installed version.')
-                                : ''),
+                    this.packageProgress,
+                    field('Vasle updates', schedule),
+                    field('Include GitHub prereleases', previews),
+                    text('p', translate('Daily checks run at 04:37 router time. Installations require Direct mode and may reload LuCI. Xray and subscriptions are unchanged.'), 'vpn-muted'),
+                    button('Save update settings', () => {
+                        if (schedule.value === 'install' &&
+                            !confirm(translate('Allow automatic installation of signed Vasle releases while disconnected?')))
+                            return;
+                        void self.perform(api.setPackageUpdates(schedule.value, previews.value === '1'), translate('Update settings saved'));
+                    }),
+                    button('Check for updates', () => changePackage('check-update')),
+                    button('Update from GitHub', () => changePackage('update-online')),
                     button('Install staged update', () => changePackage('update')),
                     button('Roll back Vasle', () => changePackage('rollback')),
                 ]),

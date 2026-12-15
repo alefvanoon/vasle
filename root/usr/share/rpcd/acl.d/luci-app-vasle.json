@@ -1,7 +1,7 @@
 {
 	"vasle-package": {
-		"description": "Apply administrator-staged Vasle packages",
-		"write": { "ubus": { "luci.vasle": [ "packageChange" ] } }
+		"description": "Manage signed Vasle package updates and rollback",
+		"write": { "ubus": { "luci.vasle": [ "packageChange", "setPackageUpdates" ] } }
 	},
 	"luci-app-vasle": {
 		"description": "Vasle LuCI controls",

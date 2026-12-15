@@ -1,3 +1,25 @@
+function setPackageUpdates(request) {
+	let mode = request.args?.mode, previews = request.args?.prereleases;
+	if (!(mode in [ 'manual', 'check', 'install' ]) || type(previews) != 'bool')
+		return { error: 'Invalid Vasle update settings' };
+	let previous = settings();
+	function save(value, include) {
+		let c = cursor();
+		return c.set('vasle', 'main', 'app_updates', value) &&
+			c.set('vasle', 'main', 'app_prereleases', include ? '1' : '0') && c.commit('vasle');
+	}
+	if (!save(mode, previews))
+		return { error: 'Could not save Vasle update settings' };
+	if (system('/usr/libexec/vasle/reconcile-cron') != 0) {
+		if (!save(previous.app_updates, previous.app_prereleases) || system('/usr/libexec/vasle/reconcile-cron') != 0)
+			return { error: 'Check Vasle update settings and cron. Schedule recovery failed.' };
+		return { error: 'Could not activate the Vasle update schedule. Previous settings restored.' };
+	}
+	if (previous.app_prereleases != previews && privateTempDirectoryReady())
+		unlink(PRIVATE_TMP_DIR + '/app-update.json');
+	return { result: true };
+}
+
 function setTunnelStats(request) {
 	let enabled = request.args.enabled;
 	if (type(enabled) != 'bool')

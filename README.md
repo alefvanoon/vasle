@@ -109,7 +109,7 @@ While disconnected, enable **Settings → Tunnel traffic** for the next connecti
 | `vasle restore FILE` | Restore a trusted local backup while disconnected. Review the [restore requirements](docs/recovery.md) first. |
 | `vasle uninstall` | Remove the package and preserve user data by default. |
 
-Subscription refresh changes server data. Administrators can separately stage signed Vasle upgrades or downgrades for isolated tests. Vasle cannot update Xray Core.
+In development builds, **Settings → Vasle package** offers manual GitHub updates, daily checks, or automatic installation when disconnected. Scheduled checks and prereleases are off by default. Users on v0.1.1 need one manual upgrade to a build with this feature. See [updates and rollback](docs/updates.md) for CLI commands and verification limits. Subscription refresh is independent. Vasle cannot update Xray Core.
 
 ## Documentation
 

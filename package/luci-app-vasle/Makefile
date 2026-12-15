@@ -25,7 +25,7 @@ define Package/luci-app-vasle
 	SUBMENU:=3. Applications
 	TITLE:=Vasle Xray VPN Manager
 	USERID:=:vasle-xray
-	DEPENDS:=+luci-base +rpcd-mod-luci +firewall4 +nftables +ip-full +jsonfilter +curl +coreutils-stat +xray-core +v2ray-geoip +kmod-nft-tproxy +kmod-nft-fib
+	DEPENDS:=+luci-base +rpcd-mod-luci +firewall4 +nftables +ip-full +jsonfilter +curl +usign +coreutils-stat +xray-core +v2ray-geoip +kmod-nft-tproxy +kmod-nft-fib
 endef
 
 define Package/luci-app-vasle/description
@@ -109,7 +109,7 @@ if [ -x /usr/libexec/vasle/migrate ]; then
 		fi
 	fi
 fi
-/usr/libexec/vasle/reconcile-cron >/dev/null 2>&1 || logger -t vasle 'could not reconcile the subscription refresh job'
+/usr/libexec/vasle/reconcile-cron >/dev/null 2>&1 || logger -t vasle 'could not reconcile scheduled Vasle jobs'
 if [ "$$(uci -q get vasle.main.enabled 2>/dev/null || echo 0)" != 1 ]; then
 	/etc/init.d/vasle disable >/dev/null 2>&1 || logger -t vasle 'could not disable Vasle autostart while interception is disabled'
 	/etc/init.d/vasle-xray disable >/dev/null 2>&1 || logger -t vasle 'could not disable Xray autostart while Vasle is disabled'
@@ -140,6 +140,7 @@ if [ "$${1:-}" = remove ]; then
 				pending = ""
 				pending_marker = ""
 			}
+			if ($$0 ~ /# vasle app update$$/ && $$0 ~ /[/]usr[/]bin[/]vasle scheduled-update /) next
 			if ($$0 ~ /# vasle tunnel health$$/ && $$0 ~ /luci[.]vasle healthCheck /) next
 			if (is_refresh($$0, "vasle") && $$0 ~ /# vasle subscription refresh$$/) next
 			if (is_refresh($$0, "vpn_manager") && $$0 ~ /# vpn-manager subscription refresh$$/) next
@@ -184,6 +185,7 @@ define Package/luci-app-vasle/install
 	$(INSTALL_DIR) $(1)/usr/share/vasle
 	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/install.sh $(1)/usr/share/vasle/install.sh
 	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/VERSION $(1)/usr/share/vasle/VERSION
+	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/vasle/app-update.uc $(1)/usr/share/vasle/app-update.uc
 	$(INSTALL_DATA) $(VASLE_SOURCE_ROOT)/root/usr/share/vasle/check-backup.uc $(1)/usr/share/vasle/check-backup.uc
 
 	$(INSTALL_DIR) $(1)/etc/init.d

@@ -15,7 +15,12 @@ const packageRecipe = fs.readFileSync(
   'utf8'
 );
 
-function runReconcile(enabled: boolean, monitor = false, cronExit = 0) {
+function runReconcile(
+  enabled: boolean,
+  monitor = false,
+  cronExit = 0,
+  app = 'manual'
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vasle-cron-test-'));
   const cronDir = path.join(root, 'etc/crontabs');
   const mockBin = path.join(root, 'bin');
@@ -32,6 +37,8 @@ function runReconcile(enabled: boolean, monitor = false, cronExit = 0) {
       '# vasle subscription refresh',
       "0 2 * * * /usr/bin/ubus call luci.vasle refreshAll '{}' >/dev/null 2>&1",
       "* * * * * /usr/bin/ubus -t 60 call luci.vasle healthCheck '{}' >/dev/null 2>&1 # vasle tunnel health",
+      '37 4 * * * /usr/bin/vasle scheduled-update >/dev/null 2>&1 # vasle app update',
+      '0 1 * * * /usr/bin/vasle scheduled-update',
       '0 1 * * * /usr/bin/example-job',
       '',
     ].join('\n')
@@ -39,7 +46,7 @@ function runReconcile(enabled: boolean, monitor = false, cronExit = 0) {
   const uci = path.join(mockBin, 'uci');
   fs.writeFileSync(
     uci,
-    '#!/bin/sh\ncase "$3" in\n  vasle.main.monitor) echo "$MOCK_MONITOR" ;;\n  vasle.main.refresh_hours) echo 3 ;;\n  vasle.main.auto_update) echo "$MOCK_AUTO_UPDATE" ;;\n  *) exit 1 ;;\nesac\n',
+    '#!/bin/sh\ncase "$3" in\n  vasle.main.app_updates) echo "$MOCK_APP" ;;\n  vasle.main.monitor) echo "$MOCK_MONITOR" ;;\n  vasle.main.refresh_hours) echo 3 ;;\n  vasle.main.auto_update) echo "$MOCK_AUTO_UPDATE" ;;\n  *) exit 1 ;;\nesac\n',
     {mode: 0o700}
   );
   fs.chmodSync(uci, 0o700);
@@ -56,6 +63,7 @@ function runReconcile(enabled: boolean, monitor = false, cronExit = 0) {
     env: {
       ...process.env,
       PATH: `${mockBin}:/usr/bin:/bin`,
+      MOCK_APP: app,
       MOCK_MONITOR: monitor ? '1' : '0',
       MOCK_AUTO_UPDATE: enabled ? '1' : '0',
     },
@@ -85,6 +93,8 @@ function runPackagePostrm() {
       "0 5 * * * /usr/bin/ubus call luci.vpn_manager refreshAll '{}' >/dev/null 2>&1",
       "0 2 * * * /usr/bin/ubus call luci.vasle refreshAll '{}' >/dev/null 2>&1",
       "* * * * * /usr/bin/ubus -t 60 call luci.vasle healthCheck '{}' >/dev/null 2>&1 # vasle tunnel health",
+      '37 4 * * * /usr/bin/vasle scheduled-update >/dev/null 2>&1 # vasle app update',
+      '0 1 * * * /usr/bin/vasle scheduled-update',
       '0 1 * * * /usr/bin/example-job',
       '',
     ].join('\n')
@@ -223,4 +233,24 @@ test('tunnel monitoring has one independent, removable cron job', () => {
 
 test('reports failure when cron cannot activate monitoring', () => {
   assert.equal(runReconcile(false, true, 1).result.status, 1);
+});
+
+test('daily app updates are opt-in and independent of subscriptions', () => {
+  for (const mode of ['check', 'install']) {
+    const {result, finalCron} = runReconcile(false, false, 0, mode);
+    assert.equal(result.status, 0);
+    assert.equal(finalCron.split('# vasle app update').length, 2);
+    assert.ok(finalCron.includes('37 4 * * * /usr/bin/vasle scheduled-update'));
+    assert.ok(!finalCron.includes('# vasle subscription refresh'));
+  }
+  for (const job of [
+    runReconcile(true),
+    runReconcile(true, false, 0, 'invalid'),
+    runPackagePostrm(),
+  ]) {
+    assert.ok(!job.finalCron.includes('# vasle app update'));
+    assert.ok(
+      job.finalCron.includes('0 1 * * * /usr/bin/vasle scheduled-update')
+    );
+  }
 });

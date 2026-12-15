@@ -105,19 +105,21 @@ export function createActions(
     );
   }
 
-  function changePackage(action: 'update' | 'rollback') {
+  function changePackage(
+    action: 'update' | 'rollback' | 'check-update' | 'update-online'
+  ) {
     const prompt =
-      action === 'update'
-        ? 'Install the staged Vasle update?'
-        : 'Install the staged older Vasle package?';
-    if (!confirm(translate(prompt))) return;
+      action === 'update-online'
+        ? 'Install the newest compatible signed Vasle release from GitHub? LuCI may reload.'
+        : action === 'update'
+          ? 'Install the staged Vasle update?'
+          : 'Install the staged older Vasle package?';
+    if (action !== 'check-update' && !confirm(translate(prompt))) return;
     return api
       .packageChange(action)
       .then((result) => {
         assertRpcSuccess(result);
-        notify(
-          translate('Request accepted. Reopen Settings to check the result.')
-        );
+        notify(translate('Request accepted. Settings will show the result.'));
       })
       .catch((error) =>
         notify(error.message || translate('Operation failed'), 'error')

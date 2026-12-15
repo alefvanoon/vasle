@@ -4,6 +4,10 @@ import type {ServerProfile} from './profile';
 export type Provider = 'direct' | 'xray' | 'firefox';
 /** Status returned by the Vasle router RPC, including optional service details. */
 export interface RouterStatus {
+  app_version?: string;
+  app_updates?: 'manual' | 'check' | 'install';
+  app_prereleases?: boolean;
+  app_release?: {status?: string; version?: string; checked?: number};
   package_state?: 'running' | 'complete' | 'failed' | null;
   provider?: Provider;
   selected?: Partial<ServerSummary> | null;
@@ -202,7 +206,11 @@ type RpcMethods = {
   setRouterProxy: [[enabled: boolean], RpcResult];
   setPublicIp: [[enabled: boolean], RpcResult];
   setTunnelStats: [[enabled: boolean], RpcResult];
-  packageChange: [[action: 'update' | 'rollback'], RpcResult];
+  setPackageUpdates: [[mode: string, prereleases: boolean], RpcResult];
+  packageChange: [
+    [action: 'update' | 'rollback' | 'check-update' | 'update-online'],
+    RpcResult,
+  ];
   setAutoUpdate: [[enabled: boolean, hours: number], RpcResult];
   internetTest: [
     [],
@@ -287,6 +295,7 @@ export function createApi(rpc: LuCIRpc) {
     setRouterProxy: call('setRouterProxy', 'enabled'),
     setPublicIp: call('setPublicIp', 'enabled'),
     setTunnelStats: call('setTunnelStats', 'enabled'),
+    setPackageUpdates: call('setPackageUpdates', 'mode', 'prereleases'),
     packageChange: call('packageChange', 'action'),
     setAutoUpdate: call('setAutoUpdate', 'enabled', 'hours'),
     internetTest: call('internetTest'),

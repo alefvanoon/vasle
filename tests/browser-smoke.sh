@@ -17,7 +17,7 @@ window.onerror = message => dump('ERROR '+message+'\n');
 const view={extend:x=>x},ui={},profile={},L={};
 const _=label=>label;
 let tick;
-const poll={add:fn=>tick=fn},rpc={declare:()=>async()=>({provider:'direct'})};
+const poll={add:fn=>tick=fn},rpc={declare:()=>async()=>({provider:'direct',app_version:'1.0.0',app_release:{status:'available',version:'1.2.3'}})};
 function E(tag,attrs,children){
   const el=document.createElement(tag);
   for(const [key,value] of Object.entries(attrs)){
@@ -69,6 +69,14 @@ function check(ok,label){if(!ok)throw Error(label)}
     if(mobile) check(document.documentElement.scrollWidth<=innerWidth,'mobile overflow '+dir);
     key('End');
     check(dashboard.tab==='Logs & Diagnostics','end');
+    key(dir==='rtl'?'ArrowRight':'ArrowLeft');
+    check(dashboard.tab==='Settings','settings');
+    const schedule=root.querySelector('option[value="manual"]').parentElement;
+    check(schedule.value==='manual' && schedule.options.length===3,'manual updates by default');
+    schedule.value='check';
+    await tick();
+    check(schedule.isConnected && schedule.value==='check','preserve update choice');
+    check(root.textContent.includes('1.2.3'),'release status');
     key('Home');
     check(dashboard.tab==='Overview','home');
   }
