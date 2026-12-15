@@ -31,7 +31,7 @@ The workflow pins the published SDK checksum for each build. The x86/64 SDKs gen
 
 ## Draft releases
 
-Pushing a tag matching `v*` triggers the workflow. The tag must match `v` followed by the contents of `VERSION`. Manual draft dispatch on that tag is also supported. All matrix builds must succeed. Build jobs never receive publisher credentials.
+Pushing a tag matching `v*` triggers the workflow. The tag must match `v` followed by the contents of `VERSION`. Manual draft dispatch on that tag is also supported. To retry with a corrected workflow on `main`, dispatch the draft build from `main` with the same VERSION. The workflow checks that the tag is an ancestor and build inputs match, then checks out the exact tagged commit for the release jobs. All matrix builds must succeed. Build jobs never receive publisher credentials.
 
 A fresh runner uses tools from a checksum-pinned OpenWrt SDK. It replaces the temporary SDK signature on the APK, strictly verifies the publisher signature and regenerates manifests from the final package bytes. It signs every manifest and SHA256SUMS with usign and verifies the results. Only the signing step receives private keys. The release includes the installer, public keys, packages, manifests, checksums and signatures. Development artifacts are unsigned with respect to the publisher.
 

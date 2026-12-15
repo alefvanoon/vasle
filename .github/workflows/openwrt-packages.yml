@@ -18,6 +18,9 @@ concurrency:
 
 jobs:
   frontend:
+    outputs:
+      source: ${{ steps.source.outputs.sha }}
+      tag: ${{ steps.source.outputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -25,6 +28,28 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Resolve the exact release source
+        id: source
+        env:
+          DRAFT: ${{ inputs.draft_release }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push || "$DRAFT" == true ]]; then
+            tag="v$(cat VERSION)"
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              # A workflow-only fix can rebuild an existing, unchanged tag.
+              git merge-base --is-ancestor "refs/tags/$tag" HEAD
+              git diff --exit-code "refs/tags/$tag" HEAD -- VERSION Makefile install.sh package htdocs root tools
+              git checkout --detach "refs/tags/$tag"
+            else
+              test "$GITHUB_REF" = "refs/tags/$tag"
+              test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$(git rev-parse HEAD)"
+            fi
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Require clean history before building a release
         if: github.event_name == 'push' || inputs.draft_release
@@ -47,7 +72,7 @@ jobs:
   build:
     needs: frontend
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -68,15 +93,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          ref: ${{ needs.frontend.outputs.source }}
 
       - name: Validate release request
         if: github.event_name == 'push' || inputs.draft_release
         env:
+          RELEASE_TAG: ${{ needs.frontend.outputs.tag }}
           RELEASE_ENABLED: ${{ vars.VASLE_DRAFT_RELEASE_ENABLED }}
         shell: bash
         run: |
           test "$RELEASE_ENABLED" = true
-          test "$GITHUB_REF" = "refs/tags/v$(cat VERSION)"
+          test "$RELEASE_TAG" = "v$(cat VERSION)"
           private_paths=$(git ls-files -- backups dist local-private)
           if [[ -n "$private_paths" ]]; then
             echo 'Draft release blocked by tracked private or generated files.' >&2
@@ -100,7 +127,7 @@ jobs:
           source="$RUNNER_TEMP/vasle-source"
           output="$RUNNER_TEMP/vasle-packages"
           mkdir -p "$sdk" "$source" "$output"
-          git archive HEAD VERSION Makefile package/luci-app-vasle htdocs root | tar -x -C "$source"
+          git archive HEAD VERSION Makefile install.sh package/luci-app-vasle htdocs root | tar -x -C "$source"
           sh tools/download-sdk.sh "$OPENWRT_VERSION" "$SDK_ARCHIVE" "$SDK_SHA256" "$RUNNER_TEMP/$SDK_ARCHIVE"
           tar -xf "$RUNNER_TEMP/$SDK_ARCHIVE" --strip-components=1 -C "$sdk"
           ln -s "$source/package/luci-app-vasle" "$sdk/package/luci-app-vasle"
@@ -110,7 +137,7 @@ jobs:
           printf 'CONFIG_PACKAGE_luci-app-vasle=m\n' > .config
           make defconfig
           grep -qx 'CONFIG_PACKAGE_luci-app-vasle=m' .config
-          make -C "$source" package OPENWRT_BUILDROOT="$sdk"
+          make -j2 -C "$source" package OPENWRT_BUILDROOT="$sdk"
           mapfile -d '' -t packages < <(find bin -type f -name "luci-app-vasle*.$PACKAGE_FORMAT" -print0)
           test "${#packages[@]}" -eq 1
           package="$sdk/${packages[0]}"
@@ -125,7 +152,7 @@ jobs:
 
   draft:
     if: github.event_name == 'push' || inputs.draft_release
-    needs: build
+    needs: [frontend, build]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -134,6 +161,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          ref: ${{ needs.frontend.outputs.source }}
 
       - name: Load signing tools from a fresh verified OpenWrt SDK
         shell: bash
@@ -169,12 +197,13 @@ jobs:
       - name: Verify assets and create draft
         working-directory: assets
         env:
+          RELEASE_TAG: ${{ needs.frontend.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           sha256sum --check SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease \
-            --title "Vasle $GITHUB_REF_NAME" \
+          gh release create "$RELEASE_TAG" --verify-tag --draft --prerelease \
+            --title "Vasle $RELEASE_TAG" \
             --notes "Signed prerelease. Verify publisher keys and device compatibility before installing." \
             -- *

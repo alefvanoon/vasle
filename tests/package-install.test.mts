@@ -160,3 +160,21 @@ all: ;
     }
   }
 });
+
+test('SDK source archive includes every Vasle package input', () => {
+  const workflow = fs.readFileSync(
+    '.github/workflows/openwrt-packages.yml',
+    'utf8'
+  );
+  const archive = workflow.match(/git archive HEAD ([^|]+) \| tar/);
+  assert.ok(archive);
+  const paths = archive[1].trim().split(/\s+/);
+  for (const [, file] of recipe.matchAll(
+    /\$\(VASLE_SOURCE_ROOT\)\/([^\s)]+)/g
+  )) {
+    assert.ok(
+      paths.some((dir) => file === dir || file.startsWith(dir + '/')),
+      file
+    );
+  }
+});
