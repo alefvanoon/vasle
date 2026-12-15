@@ -2,7 +2,7 @@
 
 The installer detects the OpenWrt version, target, package manager and architecture. It selects a manifest by release and package manager. The package requires both `xray-core` and `v2ray-geoip` from matching router feeds. Xray reads `geoip.dat` to validate Vasle’s default `geoip:private` routing rule. The original v0.1.0 release omitted the GeoIP dependency. Users staying on v0.1.0 can add it with `apk update && apk add v2ray-geoip` or `opkg update && opkg install v2ray-geoip`. For offline upgrades, install missing dependencies before staging the upgrade.
 
-Run the [README command](../README.md#install-script) as root on an isolated OpenWrt system. It pins the installer to a Git commit by its full hash and requests v0.1.1. Running `sh install.sh` without arguments selects the latest stable release from `alefvanoon/vasle`.
+Run the [README command](../README.md#install-script) as root on an isolated OpenWrt system. It pins the installer to a Git commit by its full hash and requests v0.1.2. Running `sh install.sh` without arguments selects the latest stable release from `alefvanoon/vasle`.
 
 For online installs, the installer refreshes the configured package indexes and checks dependency resolution before installing. It checks the installed version, CLI and any legacy migration before reporting success.
 
@@ -16,6 +16,6 @@ Verify the installer checksum through a trusted channel. The script pins the SHA
 
 New manifests require at least 33 MiB of free writable storage and 96 MiB of available RAM. A fresh installation may need more space for Xray, GeoIP and other dependencies. See [release assumptions](releasing.md#installer-metadata).
 
-The version argument omits the tag prefix. The installer converts `--version 0.1.1` to the GitHub release path `releases/download/v0.1.1/`. A router with an older development build labeled `1.0.0-rc.1` may treat this package as a downgrade. Use a clean test system until that migration is verified.
+The version argument omits the tag prefix. The installer converts `--version 0.1.2` to the GitHub release path `releases/download/v0.1.2/`. A router with an older development build labeled `1.0.0-rc.1` may treat this package as a downgrade. Use a clean test system until that migration is verified.
 
 There is no supported manual `.apk` or `.ipk` install path yet. Do not install an unsigned development package or bypass the router package manager's trust checks. The installer and package lifecycle need matching OpenWrt build and integration evidence before either path can be published as supported.

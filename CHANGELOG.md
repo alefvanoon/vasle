@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.2
+
+- Measure Real Delay with an HTTPS request through the selected test profile while the active VPN stays connected. Old ICMP results are cleared.
+- Resolve server names using IPv4 and IPv6 records, with router DNS as a fallback when WAN resolution fails.
+- Improve Xray startup, reconnects, monitoring and scheduled job cleanup on OpenWrt.
+- Install without prompts using the pinned installer. Vasle package updates can be checked manually or scheduled independently of subscription refreshes and Xray Core.
+
+Users on v0.1.1 need one manual upgrade. The Xray and networking tests used OpenWrt 25.12.6 x86-64 VMs with a local VLESS server. Hardware and remote VPN performance remain unverified. The older IPK builds are experimental.
+
 ## v0.1.1
 
 - Lower the installer storage threshold to 33 MiB. Fresh installs may need more space for dependencies.

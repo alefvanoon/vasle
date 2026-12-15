@@ -40,7 +40,7 @@ See the [compatibility matrix](docs/compatibility.md) for what each test covered
 
 ### Install script
 
-Run this command as root over SSH on an isolated OpenWrt system. It verifies the installer and installs Vasle v0.1.1 without prompting.
+Run this command as root over SSH on an isolated OpenWrt system. It verifies the installer and installs Vasle v0.1.2 without prompting.
 
 ```sh
 (
@@ -48,7 +48,7 @@ Run this command as root over SSH on an isolated OpenWrt system. It verifies the
   trap 'rm -f "$installer"' EXIT
   wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/1e595501c1b0f0a482381eab80a1ee6ebb8751d4/install.sh &&
   echo "b1d493bbee24e4aef8cd6939b4b01c75b193cefd0bb480509ec929e49887c1a4  $installer" | sha256sum -c - &&
-  sh "$installer" --version 0.1.1
+  sh "$installer" --version 0.1.2
 )
 ```
 
@@ -100,7 +100,7 @@ While disconnected, enable **Settings → Tunnel traffic** for the next connecti
 | `vasle restore FILE` | Restore a trusted local backup while disconnected. Review the [restore requirements](docs/recovery.md) first. |
 | `vasle uninstall` | Remove the package and preserve user data by default. |
 
-In development builds, **Settings → Vasle package** offers manual GitHub updates, daily checks, or automatic installation when disconnected. Scheduled checks and prereleases are off by default. Users on v0.1.1 need one manual upgrade to a build with this feature. See [updates and rollback](docs/updates.md) for CLI commands and verification limits. Subscription refresh is independent. Vasle cannot update Xray Core.
+Starting with v0.1.2, **Settings → Vasle package** offers manual GitHub updates, daily checks, or automatic installation when disconnected. Scheduled checks and prereleases are off by default. Users on v0.1.1 need one manual upgrade to a build with this feature. See [updates and rollback](docs/updates.md) for CLI commands and verification limits. Subscription refresh is independent. Vasle cannot update Xray Core.
 
 ## Documentation
 

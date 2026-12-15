@@ -2,7 +2,7 @@
 
 ## GitHub updates
 
-This feature is in the development build. Users of v0.1.1 and earlier need one manual upgrade to a release that includes the updater.
+GitHub updates are available starting with v0.1.2. Users of v0.1.1 and earlier need one manual upgrade to a release that includes the updater.
 
 Open **Settings → Vasle package** with the `vasle-package` write grant. Choose **Check for updates** at any time. To install, disconnect Vasle, finish subscription refreshes and select **Update from GitHub**. LuCI may reload. Verify the installed version after reconnecting.
 
