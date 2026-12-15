@@ -204,7 +204,7 @@ test('installer shell syntax is valid', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-function readmeInstallCommands() {
+function readmeInstallCommand() {
   const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
   const section = readme
     .split('### Install script')[1]
@@ -213,51 +213,36 @@ function readmeInstallCommands() {
     section.matchAll(/```sh\n([\s\S]*?)```/g),
     (match) => match[1]
   );
-  assert.equal(commands.length, 2);
-  return commands;
+  assert.equal(commands.length, 1);
+  assert.doesNotMatch(readme, /--dry-run|--yes/);
+  return commands[0];
 }
 
-test('README checksum matches install.sh at the downloaded Git tag', () => {
-  const [preview] = readmeInstallCommands();
-  const url = preview.match(/wget -O "\$installer" (https:\/\/\S+) &&/);
+test('README checksum matches install.sh at the pinned Git commit', () => {
+  const install = readmeInstallCommand();
+  const url = install.match(/wget -O "\$installer" (https:\/\/\S+) &&/);
   assert.ok(url, 'Expected a pinned installer download');
-  const tag = new URL(url[1]).pathname.split('/').at(-2);
-  assert.ok(tag && /^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag));
-  const bytes = execFileSync(
-    'git',
-    ['show', 'refs/tags/' + tag + ':install.sh'],
-    {
-      cwd: root,
-    }
-  );
-  const digest = createHash('sha256').update(bytes).digest('hex');
-  const checksum = preview.match(
-    /echo "([a-f0-9]{64})  \$installer" \| sha256sum -c - &&/
-  );
+  const commit = new URL(url[1]).pathname.split('/').at(-2);
+  assert.ok(commit && /^[a-f0-9]{40}$/.test(commit));
   assert.equal(
-    checksum?.[1],
-    digest,
-    'README SHA-256 for ' + tag + ':install.sh'
+    url[1],
+    'https://raw.githubusercontent.com/alefvanoon/vasle/' +
+      commit +
+      '/install.sh'
   );
+  const bytes = execFileSync('git', ['show', commit + ':install.sh'], {
+    cwd: root,
+  });
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  assert.ok(install.includes(digest + '  $installer" | sha256sum -c - &&'));
 });
 
-test('README pins the release installer and previews before installation', () => {
+test('README installs the pinned release with one command', () => {
   const version = readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
-  const commands = readmeInstallCommands();
-  const [preview, install] = commands;
-  assert.ok(preview.includes('export VASLE_REPOSITORY=alefvanoon/vasle'));
+  const install = readmeInstallCommand();
   assert.ok(
-    preview.includes(
-      'https://raw.githubusercontent.com/alefvanoon/vasle/v' +
-        version +
-        '/install.sh'
-    )
+    install.trim().endsWith('sh "$installer" --version ' + version + '\n)')
   );
-  const command = 'sh "$installer" --version ' + version;
-  assert.ok(preview.trim().endsWith(command + ' --dry-run'));
-  assert.equal(install.trim(), command);
-  for (const script of commands) {
-    const check = spawnSync('sh', ['-nc', script], {encoding: 'utf8'});
-    assert.equal(check.status, 0, check.stderr);
-  }
+  const check = spawnSync('sh', ['-nc', install], {encoding: 'utf8'});
+  assert.equal(check.status, 0, check.stderr);
 });

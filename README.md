@@ -30,40 +30,23 @@ See the [compatibility matrix](docs/compatibility.md) for what each test covered
 
 ## Install
 
-For isolated testing, [build from source](#development-build) or preview the installer from a local checkout.
-
-To preview local prerequisites on an isolated OpenWrt guest, copy [install.sh](install.sh) into the guest and run as root from its directory.
-
-```sh
-VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.1 --dry-run
-```
-
-The preview reports the target, available storage, memory, and manifest URL. It stops before downloading the manifest or checking its resource limits. Manifests built from this checkout require 33 MiB of free writable space and 96 MiB of available RAM. Published releases use the limits in their own manifests.
-
 ### Install script
 
-**The [v0.1.1 installer](https://github.com/alefvanoon/vasle/blob/v0.1.1/install.sh) requires a matching manifest and a signed package.** See the [installation guide](docs/installation.md) for publisher key verification and upgrade caveats. Never bypass package signature checks.
-
-<details>
-<summary>Preview and install v0.1.1</summary>
-
-On an isolated OpenWrt system, run as root to download the pinned installer, verify its checksum, and preview the lookup. If verification fails, stop and do not run the downloaded script.
+Run this command as root over SSH on an isolated OpenWrt system. It verifies the installer and installs Vasle v0.1.1 without prompting.
 
 ```sh
-export VASLE_REPOSITORY=alefvanoon/vasle
-installer=$(mktemp /tmp/vasle-install.XXXXXX) &&
-  wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/v0.1.1/install.sh &&
-  echo "cafef949ba45913b1076c568031b266d65b8c08ce0a5f765222b69be29f0a46c  $installer" | sha256sum -c - &&
-  sh "$installer" --version 0.1.1 --dry-run
+(
+  installer=$(mktemp /tmp/vasle-install.XXXXXX) || exit 1
+  trap 'rm -f "$installer"' EXIT
+  wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/1e595501c1b0f0a482381eab80a1ee6ebb8751d4/install.sh &&
+  echo "b1d493bbee24e4aef8cd6939b4b01c75b193cefd0bb480509ec929e49887c1a4  $installer" | sha256sum -c - &&
+  sh "$installer" --version 0.1.1
+)
 ```
 
-Only after the checksum and preview succeed, run the following in the same shell and review the prompt. The package manager needs compatible trusted feeds to install missing dependencies, including Xray Core.
+The installer checks compatibility, available storage and memory, [package authenticity](docs/installation.md) and dependencies. If a check fails, it stops and explains why. Your router needs compatible trusted feeds for missing dependencies, including Xray Core and GeoIP.
 
-```sh
-sh "$installer" --version 0.1.1
-```
-
-</details>
+After installation, open **LuCI → Services → Vasle** and follow [First connection](#first-connection).
 
 ### Development build
 

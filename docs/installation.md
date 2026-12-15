@@ -2,13 +2,11 @@
 
 The installer detects the OpenWrt version, target, package manager and architecture. It selects a manifest by release and package manager. The package requires both `xray-core` and `v2ray-geoip` from matching router feeds. Xray reads `geoip.dat` to validate Vasle’s default `geoip:private` routing rule. The original v0.1.0 release omitted the GeoIP dependency. Users staying on v0.1.0 can add it with `apk update && apk add v2ray-geoip` or `opkg update && opkg install v2ray-geoip`. For offline upgrades, install missing dependencies before staging the upgrade.
 
-The [README install script](../README.md#install-script) targets `alefvanoon/vasle`. To preview the local checkout on an isolated OpenWrt test system, run the following command.
+Run the [README command](../README.md#install-script) as root on an isolated OpenWrt system. It pins the installer to a Git commit by its full hash and requests v0.1.1. Running `sh install.sh` without arguments selects the latest stable release from `alefvanoon/vasle`.
 
-```sh
-VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.1 --dry-run
-```
+For online installs, the installer refreshes the configured package indexes and checks dependency resolution before installing. It checks the installed version, CLI and any legacy migration before reporting success.
 
-A successful preview only checks local prerequisites. The installer backs up Vasle and legacy settings before package installation and restores them on a detected package-manager failure. On a signal during installation it attempts the same settings restore and retains the backup, but cannot guarantee recovery of package-manager state or a power loss that prevents the shell trap from running.
+The installer backs up Vasle and legacy settings before package installation and restores them on a detected package-manager failure. On a signal during installation it attempts the same settings restore and retains the backup, but cannot guarantee recovery of package-manager state or a power loss that prevents the shell trap from running.
 
 The intended post-release path is: install a published compatible release, open LuCI → Services → Vasle, add a server or subscription, select a server, and explicitly connect. Traffic interception remains off until a valid server is selected and started. Package install does not enable boot links; connect-on-boot is a separate user setting. Verify the [compatibility matrix](compatibility.md) before installation.
 
