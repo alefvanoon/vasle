@@ -88,14 +88,14 @@ stop() {
 		fi
 		# procd acknowledges the request before the runner finishes its
 		# network cleanup. Never let a reconnect reuse the old readiness.
-		local remaining=10
+		vasle_stop_remaining=10
 		while [ -e "$READY_FILE" ]; do
-			if [ "$remaining" -eq 0 ]; then
+			if [ "$vasle_stop_remaining" -eq 0 ]; then
 				logger -t vasle-xray "timed out waiting for Xray runner cleanup"
 				return 1
 			fi
 			sleep 1
-			remaining=$((remaining - 1))
+			vasle_stop_remaining=$((vasle_stop_remaining - 1))
 		done
 	else
 		rm -f "$READY_FILE"
