@@ -1,8 +1,14 @@
 # Changelog
 
-This file records public Vasle releases. No Vasle release has been published.
+## v0.1.1
 
-## v0.1.0 (unreleased)
+- Lower the installer storage threshold to 33 MiB. Fresh installs may need more space for dependencies.
+- Install the GeoIP database alongside Xray Core, including when Xray is already present.
+- Route LAN DNS through Xray. Strict mode sends all intercepted port 53 queries through the proxy to 1.1.1.1. Normal mode uses that resolver for private destinations and preserves ordinary routing for public resolvers. Local names may stop resolving.
+- Keep LuCI menus above the Vasle heading and improve subscription validation, refresh feedback and server filtering.
+- Add Persian localization, optional tunnel counters and CLI backup recovery.
+
+## v0.1.0
 
 - Added optional router traffic routing, LAN protection, tunnel monitoring and fallback recovery.
 - Moved online subscription updates to a cancellable background job and preserved active connections when a feed removes the selected server.

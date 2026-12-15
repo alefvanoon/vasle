@@ -1,6 +1,6 @@
 # Release process
 
-The first planned prerelease is v0.1.0. The package revision starts at 1. Keep the README checksum pinned to the tag in its download URL. When updating the example, use the SHA-256 of `install.sh` from that tag and update both version arguments. Run `make check` with the referenced tag available locally. The installer test reads the tagged file directly from Git and fails if the tag is missing. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
+The package revision starts at 1. Keep the README checksum pinned to the tag in its download URL. When updating the example, use the SHA-256 of `install.sh` from that tag and update both version arguments. Run `make check` with the referenced tag available locally. The installer test reads the tagged file directly from Git and fails if the tag is missing. The [release checklist](../RELEASE_CHECKLIST.md) records the remaining gates for public distribution, including repository history, licensing, publisher trust, and isolated runtime testing.
 
 ## Signing setup
 

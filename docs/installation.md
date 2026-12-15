@@ -1,11 +1,11 @@
 # Installation status
 
-The installer detects the OpenWrt version, target, package manager and architecture. It selects a manifest by release and package manager. The package requires both `xray-core` and `v2ray-geoip` from matching router feeds. Xray reads `geoip.dat` to validate Vasle’s default `geoip:private` routing rule. The original v0.1.0 release omitted the GeoIP dependency. Follow the [v0.1.0 installation steps](../README.md#install-script) to add it separately. For offline upgrades, install missing dependencies before staging the upgrade.
+The installer detects the OpenWrt version, target, package manager and architecture. It selects a manifest by release and package manager. The package requires both `xray-core` and `v2ray-geoip` from matching router feeds. Xray reads `geoip.dat` to validate Vasle’s default `geoip:private` routing rule. The original v0.1.0 release omitted the GeoIP dependency. Users staying on v0.1.0 can add it with `apk update && apk add v2ray-geoip` or `opkg update && opkg install v2ray-geoip`. For offline upgrades, install missing dependencies before staging the upgrade.
 
 The [README install script](../README.md#install-script) targets `alefvanoon/vasle`. To preview the local checkout on an isolated OpenWrt test system, run the following command.
 
 ```sh
-VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.0 --dry-run
+VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.1 --dry-run
 ```
 
 A successful preview only checks local prerequisites. The installer backs up Vasle and legacy settings before package installation and restores them on a detected package-manager failure. On a signal during installation it attempts the same settings restore and retains the backup, but cannot guarantee recovery of package-manager state or a power loss that prevents the shell trap from running.
@@ -18,6 +18,6 @@ Verify the installer checksum through a trusted channel. The script pins the SHA
 
 New manifests require at least 33 MiB of free writable storage and 96 MiB of available RAM. A fresh installation may need more space for Xray, GeoIP and other dependencies. See [release assumptions](releasing.md#installer-metadata).
 
-The version argument omits the tag prefix. The installer converts `--version 0.1.0` to the GitHub release path `releases/download/v0.1.0/`. A router with an older development build labeled `1.0.0-rc.1` may treat this package as a downgrade. Use a clean test system until that migration is verified.
+The version argument omits the tag prefix. The installer converts `--version 0.1.1` to the GitHub release path `releases/download/v0.1.1/`. A router with an older development build labeled `1.0.0-rc.1` may treat this package as a downgrade. Use a clean test system until that migration is verified.
 
 There is no supported manual `.apk` or `.ipk` install path yet. Do not install an unsigned development package or bypass the router package manager's trust checks. The installer and package lifecycle need matching OpenWrt build and integration evidence before either path can be published as supported.

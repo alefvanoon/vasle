@@ -26,7 +26,7 @@
 | 25.12.6 | APK | Primary test target. Offline x86-64 VM tests and a separate Filogic ARM64 development build and smoke checks. |
 | 24.10.8 and 23.05.6 | opkg (IPK) | Experimental build definitions only. Unsupported. |
 
-See the [compatibility matrix](docs/compatibility.md) for what each test covered. The `luci-app-vasle` package is architecture-independent, but Xray Core and the TProxy and FIB kernel modules must match the target. Vasle also requires LuCI, rpcd, firewall4/nftables and the GeoIP database. Package revision 0.1.0-r2 adds `v2ray-geoip` as a dependency. See the [package recipe](package/luci-app-vasle/Makefile) for all dependencies.
+See the [compatibility matrix](docs/compatibility.md) for what each test covered. The `luci-app-vasle` package is architecture-independent, but Xray Core and the TProxy and FIB kernel modules must match the target. Vasle also requires LuCI, rpcd, firewall4/nftables and the GeoIP database. Package revision 0.1.1-r1 adds `v2ray-geoip` as a dependency. See the [package recipe](package/luci-app-vasle/Makefile) for all dependencies.
 
 ## Install
 
@@ -35,40 +35,33 @@ For isolated testing, [build from source](#development-build) or preview the ins
 To preview local prerequisites on an isolated OpenWrt guest, copy [install.sh](install.sh) into the guest and run as root from its directory.
 
 ```sh
-VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.0 --dry-run
+VASLE_REPOSITORY=alefvanoon/vasle sh install.sh --version 0.1.1 --dry-run
 ```
 
 The preview reports the target, available storage, memory, and manifest URL. It stops before downloading the manifest or checking its resource limits. Manifests built from this checkout require 33 MiB of free writable space and 96 MiB of available RAM. Published releases use the limits in their own manifests.
 
 ### Install script
 
-**The [v0.1.0 installer](https://github.com/alefvanoon/vasle/blob/v0.1.0/install.sh) requires a matching manifest and a signed package.** See the [installation guide](docs/installation.md) for publisher key verification and upgrade caveats. Never bypass package signature checks.
+**The [v0.1.1 installer](https://github.com/alefvanoon/vasle/blob/v0.1.1/install.sh) requires a matching manifest and a signed package.** See the [installation guide](docs/installation.md) for publisher key verification and upgrade caveats. Never bypass package signature checks.
 
 <details>
-<summary>Preview and install v0.1.0 once the release assets are available</summary>
+<summary>Preview and install v0.1.1</summary>
 
 On an isolated OpenWrt system, run as root to download the pinned installer, verify its checksum, and preview the lookup. If verification fails, stop and do not run the downloaded script.
 
 ```sh
 export VASLE_REPOSITORY=alefvanoon/vasle
 installer=$(mktemp /tmp/vasle-install.XXXXXX) &&
-  wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/v0.1.0/install.sh &&
-  echo "bdcf1e3ace10c3b0e42f06b6291cc9391f3ec67af82c075eaf55e5330edb8865  $installer" | sha256sum -c - &&
-  sh "$installer" --version 0.1.0 --dry-run
+  wget -O "$installer" https://raw.githubusercontent.com/alefvanoon/vasle/v0.1.1/install.sh &&
+  echo "cafef949ba45913b1076c568031b266d65b8c08ce0a5f765222b69be29f0a46c  $installer" | sha256sum -c - &&
+  sh "$installer" --version 0.1.1 --dry-run
 ```
 
 Only after the checksum and preview succeed, run the following in the same shell and review the prompt. The package manager needs compatible trusted feeds to install missing dependencies, including Xray Core.
 
 ```sh
-sh "$installer" --version 0.1.0
+sh "$installer" --version 0.1.1
 ```
-
-**For v0.1.0**, install the GeoIP database before connecting, even if Xray is already installed. The original package omitted this dependency. Run the command for your package manager.
-
-| Package manager | Command |
-| --- | --- |
-| APK | `apk update && apk add v2ray-geoip` |
-| opkg | `opkg update && opkg install v2ray-geoip` |
 
 </details>
 
