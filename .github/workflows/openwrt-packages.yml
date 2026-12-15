@@ -145,7 +145,7 @@ jobs:
           if [ "$PACKAGE_FORMAT" = apk ]; then PATH="$sdk/staging_dir/host/bin:$PATH" sh tests/online-signature.sh; fi
           sh tools/release-assets.sh "$OPENWRT_VERSION" "$package" "$output" package/release-targets.txt
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: vasle-openwrt-${{ matrix.openwrt }}
           path: ${{ runner.temp }}/vasle-packages/
